@@ -2293,15 +2293,18 @@ export default function QrStudioClient() {
         <div
           role="region"
           aria-label="Cookie and storage preferences"
-          className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-xs text-[#374151] shadow-lg"
+          className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 flex-col justify-between gap-4 rounded-2xl border border-[#e2e5ea] bg-white p-5 text-sm text-[#374151] shadow-2xl sm:flex-row sm:items-center"
         >
-          <p className="min-w-[220px] flex-1">
-            QR Studio uses essential storage for sign-in sessions. Allow optional preference cookies?{" "}
-            <Link href="/cookies" className="font-semibold text-[#1d4ed8] hover:underline">
-              Learn more
-            </Link>
-          </p>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="min-w-[240px] flex-1 space-y-1">
+            <p className="text-base font-bold text-[#111827]">Cookie &amp; Storage Preferences</p>
+            <p className="text-sm leading-5">
+              QR Studio uses essential browser storage for sign-in sessions and security. Allow optional preference cookies?{" "}
+              <Link href="/cookies" className="font-semibold text-[#1d4ed8] hover:underline">
+                Learn more
+              </Link>
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -2312,7 +2315,7 @@ export default function QrStudioClient() {
                   // Ignore storage errors
                 }
               }}
-              className="rounded-lg border border-[#e2e5ea] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#f1f3f5]"
+              className="rounded-xl border border-[#e2e5ea] bg-white px-4 py-2.5 text-sm font-semibold text-[#374151] hover:bg-[#f1f3f5]"
             >
               Decline
             </button>
@@ -2326,7 +2329,7 @@ export default function QrStudioClient() {
                   // Ignore storage errors
                 }
               }}
-              className="rounded-lg bg-[#111827] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1f2937]"
+              className="rounded-xl bg-[#111827] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1f2937]"
             >
               Accept
             </button>
