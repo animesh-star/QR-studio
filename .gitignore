@@ -34,6 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# ignore unused nested scaffold
+/qr-studio
+
 # vercel
 .vercel
 
