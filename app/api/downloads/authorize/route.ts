@@ -8,6 +8,8 @@ import {
 } from "@/lib/security";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 export async function POST(request: Request) {
   if (!verifySameOrigin(request)) {
     return NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 });
@@ -29,11 +31,30 @@ export async function POST(request: Request) {
   }
 
   let kind: QrDownloadKind = "normal";
+  let format: "png" | "svg" = "png";
+  let targetUrl = "";
+  let dotStyle = "rounded";
+  let fgColor = "#111827";
+  let bgColor = "#ffffff";
+  let memeTemplate: string | null = null;
+  let memeHeadline: string | null = null;
+
   try {
-    const body = (await request.json()) as { kind?: unknown };
+    const body = (await request.json()) as Record<string, unknown>;
     if (body.kind === "meme") kind = "meme";
+    if (body.format === "svg") format = "svg";
+    if (typeof body.targetUrl === "string") targetUrl = body.targetUrl.trim().slice(0, 2048);
+    if (typeof body.dotStyle === "string") dotStyle = body.dotStyle.slice(0, 32);
+    if (typeof body.fgColor === "string" && HEX_COLOR.test(body.fgColor)) fgColor = body.fgColor;
+    if (typeof body.bgColor === "string" && HEX_COLOR.test(body.bgColor)) bgColor = body.bgColor;
+    if (typeof body.memeTemplate === "string" && body.memeTemplate !== "none") {
+      memeTemplate = body.memeTemplate.slice(0, 32);
+    }
+    if (typeof body.memeHeadline === "string" && body.memeHeadline.trim()) {
+      memeHeadline = body.memeHeadline.trim().slice(0, 64);
+    }
   } catch {
-    // Default to normal
+    // Default metadata
   }
 
   try {
@@ -46,7 +67,6 @@ export async function POST(request: Request) {
     const userId = userData.user.id;
     const emailHash = userData.user.email ? hashEmailForTrial(userData.user.email) : null;
 
-    // Atomic RPC debit (1 free trial, then sufficient normal or meme credit)
     const { data: rpcRows, error: rpcErr } = await supabase.rpc("consume_download_credit", {
       target_user_id: userId,
       target_kind: kind,
@@ -77,6 +97,20 @@ export async function POST(request: Request) {
         },
         { status: 402 }
       );
+    }
+
+    if (targetUrl) {
+      await supabase.from("downloaded_qrs").insert({
+        user_id: userId,
+        target_url: targetUrl,
+        kind,
+        format,
+        dot_style: dotStyle,
+        fg_color: fgColor,
+        bg_color: bgColor,
+        meme_template: memeTemplate,
+        meme_headline: memeHeadline,
+      });
     }
 
     return NextResponse.json({

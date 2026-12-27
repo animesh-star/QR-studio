@@ -400,3 +400,27 @@ drop policy if exists "Users read own payment orders" on public.payment_orders;
 create policy "Users read own payment orders"
   on public.payment_orders for select
   using (auth.uid() = user_id);
+
+-- History of downloaded QR codes per user account
+create table if not exists public.downloaded_qrs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  target_url text not null,
+  kind text not null check (kind in ('normal', 'meme')),
+  format text not null check (format in ('png', 'svg')),
+  dot_style text not null default 'rounded',
+  fg_color text not null default '#111827',
+  bg_color text not null default '#ffffff',
+  meme_template text,
+  meme_headline text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists downloaded_qrs_user_idx on public.downloaded_qrs (user_id, created_at desc);
+
+alter table public.downloaded_qrs enable row level security;
+
+drop policy if exists "Users read own downloaded_qrs" on public.downloaded_qrs;
+create policy "Users read own downloaded_qrs"
+  on public.downloaded_qrs for select
+  using (auth.uid() = user_id);

@@ -1163,7 +1163,16 @@ export default function QrStudioClient() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ kind }),
+        body: JSON.stringify({
+          kind,
+          format,
+          targetUrl: activeData,
+          dotStyle,
+          fgColor,
+          bgColor,
+          memeTemplate,
+          memeHeadline,
+        }),
       });
       const data = await res.json();
       if (res.status === 402 || !data.allowed) {
@@ -1401,6 +1410,12 @@ export default function QrStudioClient() {
                     ? "1 Free Trial"
                     : `${normalCredits} Normal · ${memeCredits} Meme`}
                 </button>
+                <Link
+                  href="/my-qrs"
+                  className="rounded-lg border border-[#e2e5ea] px-2.5 py-1.5 text-xs font-semibold text-[#111827] hover:bg-[#f1f3f5]"
+                >
+                  My QRs
+                </Link>
                 <span className="hidden text-xs font-medium text-[#5b6472] sm:inline">
                   {user.email}
                 </span>
