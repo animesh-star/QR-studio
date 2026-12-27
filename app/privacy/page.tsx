@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
         <section>
           <h2 className="font-semibold text-[#111827]">1. Information We Collect</h2>
           <ul className="mt-1 list-disc pl-5 space-y-1">
-            <li><strong>Account Information:</strong> Email address and authentication identifiers (or Google/GitHub OAuth profile email) required to sign in.</li>
+            <li><strong>Account Information:</strong> Email address, authentication identifiers (or Google/GitHub OAuth profile email), and an 18+ age-group confirmation (`is_adult` yes/no, without storing date of birth).</li>
             <li><strong>Content You Provide:</strong> Destination URLs, uploaded images/videos for QR hosting, and custom short-link slugs.</li>
             <li><strong>Billing &amp; Usage Records:</strong> Free trial usage count, download credit balance, and Razorpay Order/Payment IDs. We do <strong>not</strong> store card numbers, CVVs, or UPI PINs (handled directly by Razorpay).</li>
           </ul>

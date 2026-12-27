@@ -424,3 +424,17 @@ drop policy if exists "Users read own downloaded_qrs" on public.downloaded_qrs;
 create policy "Users read own downloaded_qrs"
   on public.downloaded_qrs for select
   using (auth.uid() = user_id);
+
+-- User age verification status (18+ yes/no, without storing date of birth)
+create table if not exists public.user_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  is_adult boolean not null,
+  age_verified_at timestamptz not null default now()
+);
+
+alter table public.user_profiles enable row level security;
+
+drop policy if exists "Users read own profile" on public.user_profiles;
+create policy "Users read own profile"
+  on public.user_profiles for select
+  using (auth.uid() = user_id);

@@ -193,6 +193,8 @@ export default function QrStudioClient() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [ageChoice, setAgeChoice] = useState<"yes" | "no" | "">("");
+  const [savedIsAdult, setSavedIsAdult] = useState<boolean | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup" | "recovery" | "mfa_verify">("signin");
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -483,6 +485,44 @@ export default function QrStudioClient() {
     }
   }, []);
 
+  const syncAgeProfile = useCallback(async (token: string) => {
+    try {
+      let pendingAge: boolean | null = null;
+      try {
+        const stored = localStorage.getItem("qr_studio_is_adult");
+        if (stored === "yes") pendingAge = true;
+        else if (stored === "no") pendingAge = false;
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (pendingAge !== null) {
+        const postRes = await fetch("/api/profile", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ isAdult: pendingAge }),
+        });
+        if (postRes.ok) {
+          setSavedIsAdult(pendingAge);
+          return;
+        }
+      }
+
+      const res = await fetch("/api/profile", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSavedIsAdult(typeof data.isAdult === "boolean" ? data.isAdult : null);
+      }
+    } catch {
+      // Ignore transient profile errors
+    }
+  }, []);
+
   const syncSessionWithAal = useCallback(
     async (uid: string, token: string) => {
       try {
@@ -501,9 +541,10 @@ export default function QrStudioClient() {
       setMfaRequired(false);
       loadMyLinks(uid);
       loadBilling(token);
+      syncAgeProfile(token);
       setAuthModalOpen(false);
     },
-    [loadMyLinks, loadBilling]
+    [loadMyLinks, loadBilling, syncAgeProfile]
   );
 
   useEffect(() => {
@@ -536,8 +577,8 @@ export default function QrStudioClient() {
         setFreeRemaining(1);
         setNormalCredits(0);
         setMemeCredits(0);
+        setSavedIsAdult(null);
         setMfaRequired(false);
-        setAuthModalOpen(true);
       }
     });
 
@@ -553,6 +594,10 @@ export default function QrStudioClient() {
       }
       if (localStorage.getItem("qr_studio_terms_accepted") === "1") {
         setTermsAccepted(true);
+      }
+      const savedAge = localStorage.getItem("qr_studio_is_adult");
+      if (savedAge === "yes" || savedAge === "no") {
+        setAgeChoice(savedAge);
       }
       const savedConsent = localStorage.getItem("qr_studio_cookie_consent");
       if (savedConsent !== "accepted" && savedConsent !== "declined") {
@@ -670,16 +715,20 @@ export default function QrStudioClient() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (payModalOpen) setPayModalOpen(false);
-        else if (authModalOpen && user) setAuthModalOpen(false);
+        else if (authModalOpen && !mfaRequired) setAuthModalOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [authModalOpen, payModalOpen, user]);
+  }, [authModalOpen, payModalOpen, mfaRequired]);
 
   async function handleOAuth(provider: "google" | "github") {
     if (!termsAccepted) {
       setAuthError("Please accept the Terms & Conditions and Privacy Policy first.");
+      return;
+    }
+    if (!ageChoice) {
+      setAuthError("Please select whether you are 18+ or under 18.");
       return;
     }
     setAuthError("");
@@ -696,9 +745,15 @@ export default function QrStudioClient() {
 
   async function handleEmailAuth(e: React.FormEvent) {
     e.preventDefault();
-    if (authMode !== "recovery" && !termsAccepted) {
-      setAuthError("Please accept the Terms & Conditions and Privacy Policy first.");
-      return;
+    if (authMode !== "recovery" && authMode !== "mfa_verify") {
+      if (!termsAccepted) {
+        setAuthError("Please accept the Terms & Conditions and Privacy Policy first.");
+        return;
+      }
+      if (!ageChoice) {
+        setAuthError("Please select whether you are 18+ or under 18.");
+        return;
+      }
     }
     setAuthError("");
     setAuthBusy(true);
@@ -853,6 +908,12 @@ export default function QrStudioClient() {
   }
 
   async function handleCreateShortLink() {
+    if (!accessToken) {
+      setAuthError("");
+      setAuthModalOpen(true);
+      flashStatus("Please sign in to create a dynamic short link.", "info");
+      return;
+    }
     setIsShortening(true);
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -893,6 +954,12 @@ export default function QrStudioClient() {
   }
 
   async function handleTargetImageUpload(file: File) {
+    if (!accessToken) {
+      setAuthError("");
+      setAuthModalOpen(true);
+      flashStatus("Please sign in to upload and host media.", "info");
+      return;
+    }
     const fileType = resolveMediaMime(file);
     setIsUploadingTargetImg(true);
     setStatusMsg("Preparing direct upload...");
@@ -1149,7 +1216,9 @@ export default function QrStudioClient() {
 
   async function authorizeDownload(format: "png" | "svg"): Promise<boolean> {
     if (!accessToken) {
+      setAuthError("");
       setAuthModalOpen(true);
+      flashStatus("Please sign in or create an account to download your QR code.", "info");
       return false;
     }
     if (!FLAGS.enablePayments) {
@@ -2176,7 +2245,14 @@ export default function QrStudioClient() {
           {user && (
             <div className="mt-4 rounded-2xl border border-[#e2e5ea] bg-white p-5 shadow-sm">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">My Dynamic Links</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold">My Dynamic Links</h3>
+                  {savedIsAdult !== null && (
+                    <span className="rounded-full bg-[#f1f3f5] px-2 py-0.5 text-[11px] font-semibold text-[#5b6472]">
+                      {savedIsAdult ? "18+" : "Under 18"}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => loadMyLinks(user.id)}
@@ -2546,11 +2622,11 @@ export default function QrStudioClient() {
         </div>
       )}
 
-      {(authModalOpen || (authChecked && (!user || mfaRequired))) && (
+      {(authModalOpen || (authChecked && mfaRequired)) && (
         <div
           className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs"
           onClick={() => {
-            if (user && !mfaRequired) setAuthModalOpen(false);
+            if (!mfaRequired) setAuthModalOpen(false);
           }}
         >
           <div
@@ -2570,12 +2646,12 @@ export default function QrStudioClient() {
                   ? "Sign in to QR Studio"
                   : "Create QR Studio Account"}
               </h2>
-              {user && !mfaRequired && (
+              {!mfaRequired && (
                 <button
                   type="button"
-                  aria-label="Close modal"
+                  aria-label="Close and explore website"
                   onClick={() => setAuthModalOpen(false)}
-                  className="text-sm text-[#5b6472] hover:text-[#111827]"
+                  className="rounded-md px-2 py-1 text-sm text-[#5b6472] hover:bg-[#f1f3f5] hover:text-[#111827]"
                 >
                   ✕
                 </button>
@@ -2584,6 +2660,51 @@ export default function QrStudioClient() {
 
             {authMode !== "recovery" && authMode !== "mfa_verify" && (
               <>
+                <div className="mb-3 rounded-xl border border-[#e2e5ea] bg-[#f8fafc] p-3 text-xs leading-5 text-[#374151]">
+                  <p className="font-semibold text-[#111827]">Age Verification (18+)</p>
+                  <p className="mt-0.5 text-[#5b6472]">Are you 18 years or older?</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgeChoice("yes");
+                        setAuthError("");
+                        try {
+                          localStorage.setItem("qr_studio_is_adult", "yes");
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                        ageChoice === "yes"
+                          ? "border-[#1d4ed8] bg-[#eff6ff] text-[#1d4ed8]"
+                          : "border-[#e2e5ea] bg-white text-[#374151] hover:bg-[#f1f3f5]"
+                      }`}
+                    >
+                      Yes, I am 18+
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgeChoice("no");
+                        setAuthError("");
+                        try {
+                          localStorage.setItem("qr_studio_is_adult", "no");
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                        ageChoice === "no"
+                          ? "border-[#1d4ed8] bg-[#eff6ff] text-[#1d4ed8]"
+                          : "border-[#e2e5ea] bg-white text-[#374151] hover:bg-[#f1f3f5]"
+                      }`}
+                    >
+                      No, under 18
+                    </button>
+                  </div>
+                </div>
+
                 <div className="mb-4 rounded-xl border border-[#e2e5ea] bg-[#f8fafc] p-3 text-xs leading-5 text-[#374151]">
                   <p className="font-semibold text-[#111827]">Terms &amp; Conditions</p>
                   <p className="mt-1">
