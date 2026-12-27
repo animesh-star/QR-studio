@@ -24,6 +24,22 @@ export async function POST(request: Request) {
     );
   }
 
+  const auth = request.headers.get("authorization");
+  const token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) {
+    return NextResponse.json({ error: "Sign in required to upload files." }, { status: 401 });
+  }
+
+  try {
+    const supabaseAuth = getSupabaseAdmin();
+    const { data: userData, error: userErr } = await supabaseAuth.auth.getUser(token);
+    if (userErr || !userData.user) {
+      return NextResponse.json({ error: "Invalid or expired session." }, { status: 401 });
+    }
+  } catch {
+    return NextResponse.json({ error: "Authentication service unavailable." }, { status: 500 });
+  }
+
   let body: { fileType?: unknown; fileSize?: unknown };
   try {
     body = await request.json();

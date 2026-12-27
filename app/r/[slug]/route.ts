@@ -16,11 +16,11 @@ export async function GET(
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from("links")
-      .select("id, target_url, scans")
+      .select("id, target_url, scans, is_active")
       .eq("slug", slug)
       .single();
 
-    if (error || !data) {
+    if (error || !data || data.is_active === false) {
       return NextResponse.redirect(new URL("/", request.url), 302);
     }
 

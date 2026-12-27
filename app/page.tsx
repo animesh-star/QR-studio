@@ -1,5 +1,10 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import QrStudioClient from "@/components/QrStudioClient";
 
 export default function Home() {
-  return <QrStudioClient />;
+  return (
+    <ErrorBoundary>
+      <QrStudioClient />
+    </ErrorBoundary>
+  );
 }

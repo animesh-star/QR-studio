@@ -77,6 +77,10 @@ export function generateSlug(length = 7): string {
   return out;
 }
 
+export function hashEmailForTrial(email: string): string {
+  return crypto.createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
+
 export function validateImageBuffer(
   buffer: Uint8Array,
   mimeType: string

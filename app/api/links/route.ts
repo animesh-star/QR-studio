@@ -68,6 +68,9 @@ export async function POST(request: Request) {
   }
 
   const userId = await getAuthenticatedUserId(request);
+  if (!userId) {
+    return NextResponse.json({ error: "Sign in required to create links." }, { status: 401 });
+  }
 
   try {
     const supabase = getSupabaseAdmin();
@@ -200,5 +203,53 @@ export async function GET(request: Request) {
       { error: "Server configuration error." },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`links-del:${ip}`, 20, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please slow down." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
+    );
+  }
+
+  const userId = await getAuthenticatedUserId(request);
+  if (!userId) {
+    return NextResponse.json({ error: "Sign in required to delete links." }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const slug = searchParams.get("slug")?.trim() ?? "";
+  if (!validateSlug(slug)) {
+    return NextResponse.json({ error: "Invalid slug." }, { status: 400 });
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("links")
+      .delete()
+      .eq("slug", slug)
+      .eq("user_id", userId)
+      .select("slug")
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: "Failed to delete link." }, { status: 500 });
+    }
+    if (!data) {
+      return NextResponse.json({ error: "Link not found or not owned by you." }, { status: 404 });
+    }
+
+    return NextResponse.json({ deleted: data.slug });
+  } catch {
+    return NextResponse.json({ error: "Server configuration error." }, { status: 500 });
   }
 }

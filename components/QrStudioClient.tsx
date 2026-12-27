@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import QRCodeStyling, {
   CornerDotType,
@@ -10,7 +11,17 @@ import QRCodeStyling, {
   GradientType,
 } from "qr-code-styling";
 import jsQR from "jsqr";
+import { DOWNLOAD_PRICES, type DownloadPriceOption, type QrDownloadKind } from "@/lib/billing";
+import { FLAGS } from "@/lib/flags";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
+
+type ToastVariant = "success" | "error" | "warning" | "info";
+interface ToastItem {
+  id: string;
+  message: string;
+  variant: ToastVariant;
+  onUndo?: () => void;
+}
 
 interface SavedLink {
   slug: string;
@@ -180,8 +191,11 @@ export default function QrStudioClient() {
   // Auth & My Links state
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authMode, setAuthMode] = useState<"signin" | "signup" | "recovery" | "mfa_verify">("signin");
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -189,6 +203,30 @@ export default function QrStudioClient() {
   const [myLinks, setMyLinks] = useState<SavedLink[]>([]);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [editingUrl, setEditingUrl] = useState("");
+  const [showStorageNotice, setShowStorageNotice] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  // Optional TOTP 2FA state
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaModalOpen, setMfaModalOpen] = useState(false);
+  const [mfaQrSvg, setMfaQrSvg] = useState("");
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaChallengeId, setMfaChallengeId] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaError, setMfaError] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+
+  // Billing & Paywall state
+  const [freeRemaining, setFreeRemaining] = useState(1);
+  const [normalCredits, setNormalCredits] = useState(0);
+  const [memeCredits, setMemeCredits] = useState(0);
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payBusy, setPayBusy] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [payError, setPayError] = useState("");
+  const [pendingFormat, setPendingFormat] = useState<"png" | "svg" | null>(null);
 
   const [scanStatus, setScanStatus] = useState<"good" | "warn" | "fail">("good");
   const [scanLabel, setScanLabel] = useState("Verified Scannable");
@@ -381,8 +419,28 @@ export default function QrStudioClient() {
     return () => clearTimeout(timer);
   }, [activeData, bgColor, buildOptions, fgColor, fgColor2, quietZone, useGradient]);
 
-  function flashStatus(msg: string) {
+  function dismissToast(id: string) {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  function pushToast(
+    message: string,
+    variant: ToastVariant = "info",
+    onUndo?: () => void
+  ) {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => {
+      if (prev.some((t) => t.message === message)) return prev;
+      return [...prev.slice(-3), { id, message, variant, onUndo }];
+    });
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, onUndo ? 6000 : 4000);
+  }
+
+  function flashStatus(msg: string, variant: ToastVariant = "info") {
     setStatusMsg(msg);
+    if (msg) pushToast(msg, variant);
     setTimeout(() => setStatusMsg(""), 3000);
   }
 
@@ -409,28 +467,221 @@ export default function QrStudioClient() {
     if (data) setMyLinks(data as SavedLink[]);
   }, []);
 
+  const loadBilling = useCallback(async (token: string) => {
+    try {
+      const res = await fetch("/api/billing", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFreeRemaining(data.freeRemaining ?? 0);
+        setNormalCredits(data.normalCredits ?? 0);
+        setMemeCredits(data.memeCredits ?? 0);
+      }
+    } catch {
+      // Ignore transient billing fetch errors
+    }
+  }, []);
+
+  const syncSessionWithAal = useCallback(
+    async (uid: string, token: string) => {
+      try {
+        const { data: aalData } = await supabaseBrowser.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aalData?.currentLevel === "aal1" && aalData?.nextLevel === "aal2") {
+          setMfaRequired(true);
+          setAuthMode("mfa_verify");
+          setMfaCode("");
+          setAuthError("");
+          setAuthModalOpen(true);
+          return;
+        }
+      } catch {
+        // Proceed if MFA API unavailable
+      }
+      setMfaRequired(false);
+      loadMyLinks(uid);
+      loadBilling(token);
+      setAuthModalOpen(false);
+    },
+    [loadMyLinks, loadBilling]
+  );
+
   useEffect(() => {
     supabaseBrowser.auth.getSession().then(({ data }) => {
       setUser(data.session?.user ?? null);
       setAccessToken(data.session?.access_token ?? null);
-      if (data.session?.user) loadMyLinks(data.session.user.id);
+      setAuthChecked(true);
+      if (data.session?.user && data.session.access_token) {
+        syncSessionWithAal(data.session.user.id, data.session.access_token);
+      } else {
+        setAuthModalOpen(true);
+      }
     });
 
-    const { data: listener } = supabaseBrowser.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabaseBrowser.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
       setAccessToken(session?.access_token ?? null);
-      if (session?.user) {
-        loadMyLinks(session.user.id);
-        setAuthModalOpen(false);
+      setAuthChecked(true);
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthMode("recovery");
+        setAuthError("");
+        setAuthPassword("");
+        setAuthModalOpen(true);
+        return;
+      }
+      if (session?.user && session.access_token) {
+        syncSessionWithAal(session.user.id, session.access_token);
       } else {
         setMyLinks([]);
+        setFreeRemaining(1);
+        setNormalCredits(0);
+        setMemeCredits(0);
+        setMfaRequired(false);
+        setAuthModalOpen(true);
       }
     });
 
     return () => listener.subscription.unsubscribe();
-  }, [loadMyLinks]);
+  }, [syncSessionWithAal]);
+
+  useEffect(() => {
+    setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    try {
+      if (new URLSearchParams(window.location.search).get("ls") === "success") {
+        pushToast("Payment completed! Your download credit will appear shortly.", "success");
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+      if (localStorage.getItem("qr_studio_terms_accepted") === "1") {
+        setTermsAccepted(true);
+      }
+      const savedConsent = localStorage.getItem("qr_studio_cookie_consent");
+      if (savedConsent !== "accepted" && savedConsent !== "declined") {
+        setShowStorageNotice(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    try {
+      localStorage.setItem("qr_studio_theme", next);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const loadMfaStatus = useCallback(async () => {
+    try {
+      const { data } = await supabaseBrowser.auth.mfa.listFactors();
+      const verified = data?.totp?.find((f) => f.status === "verified");
+      setMfaEnabled(Boolean(verified));
+      setMfaFactorId(verified?.id ?? null);
+    } catch {
+      // Ignore if MFA not enabled on project
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) loadMfaStatus();
+    else {
+      setMfaEnabled(false);
+      setMfaFactorId(null);
+    }
+  }, [user, loadMfaStatus]);
+
+  async function handleStart2fa() {
+    setMfaError("");
+    setMfaCode("");
+    setMfaBusy(true);
+    try {
+      const { data, error } = await supabaseBrowser.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "QR Studio Authenticator",
+      });
+      if (error || !data) throw error ?? new Error("Could not start 2FA enrollment.");
+      setMfaFactorId(data.id);
+      setMfaQrSvg(data.totp.qr_code);
+      setMfaSecret(data.totp.secret);
+
+      const { data: chData, error: chErr } = await supabaseBrowser.auth.mfa.challenge({
+        factorId: data.id,
+      });
+      if (chErr || !chData) throw chErr ?? new Error("Could not create 2FA challenge.");
+      setMfaChallengeId(chData.id);
+      setMfaModalOpen(true);
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : "Could not enable 2FA.",
+        "error"
+      );
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function handleVerify2fa(e: React.FormEvent) {
+    e.preventDefault();
+    if (!mfaFactorId || !mfaChallengeId) return;
+    setMfaError("");
+    setMfaBusy(true);
+    try {
+      const { error } = await supabaseBrowser.auth.mfa.verify({
+        factorId: mfaFactorId,
+        challengeId: mfaChallengeId,
+        code: mfaCode.trim(),
+      });
+      if (error) throw error;
+      setMfaEnabled(true);
+      setMfaModalOpen(false);
+      pushToast("Two-factor authentication enabled!", "success");
+    } catch (err) {
+      setMfaError(err instanceof Error ? err.message : "Invalid 6-digit code.");
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function handleDisable2fa() {
+    if (!mfaFactorId) return;
+    if (!window.confirm("Disable two-factor authentication for your account?")) return;
+    setMfaBusy(true);
+    try {
+      const { error } = await supabaseBrowser.auth.mfa.unenroll({ factorId: mfaFactorId });
+      if (error) throw error;
+      setMfaEnabled(false);
+      setMfaFactorId(null);
+      pushToast("Two-factor authentication disabled.", "info");
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : "Could not disable 2FA.",
+        "error"
+      );
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!authModalOpen && !payModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (payModalOpen) setPayModalOpen(false);
+        else if (authModalOpen && user) setAuthModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authModalOpen, payModalOpen, user]);
 
   async function handleOAuth(provider: "google" | "github") {
+    if (!termsAccepted) {
+      setAuthError("Please accept the Terms & Conditions and Privacy Policy first.");
+      return;
+    }
     setAuthError("");
     setAuthBusy(true);
     const { error } = await supabaseBrowser.auth.signInWithOAuth({
@@ -445,10 +696,44 @@ export default function QrStudioClient() {
 
   async function handleEmailAuth(e: React.FormEvent) {
     e.preventDefault();
+    if (authMode !== "recovery" && !termsAccepted) {
+      setAuthError("Please accept the Terms & Conditions and Privacy Policy first.");
+      return;
+    }
     setAuthError("");
     setAuthBusy(true);
     try {
-      if (authMode === "signup") {
+      if (authMode === "mfa_verify") {
+        const { data: factorsData, error: listErr } = await supabaseBrowser.auth.mfa.listFactors();
+        if (listErr) throw listErr;
+        const totpFactor = factorsData?.totp?.find((f) => f.status === "verified");
+        if (!totpFactor) throw new Error("No verified authenticator factor found.");
+
+        const { error: verifyErr } = await supabaseBrowser.auth.mfa.challengeAndVerify({
+          factorId: totpFactor.id,
+          code: mfaCode.trim(),
+        });
+        if (verifyErr) throw verifyErr;
+
+        setMfaRequired(false);
+        setAuthMode("signin");
+        setMfaCode("");
+        setAuthModalOpen(false);
+        flashStatus("Two-factor verification complete!", "success");
+        const { data: sessData } = await supabaseBrowser.auth.getSession();
+        if (sessData.session?.user && sessData.session.access_token) {
+          setAccessToken(sessData.session.access_token);
+          loadMyLinks(sessData.session.user.id);
+          loadBilling(sessData.session.access_token);
+        }
+      } else if (authMode === "recovery") {
+        const { error } = await supabaseBrowser.auth.updateUser({ password: authPassword });
+        if (error) throw error;
+        flashStatus("Password updated!");
+        setAuthMode("signin");
+        setAuthPassword("");
+        setAuthModalOpen(false);
+      } else if (authMode === "signup") {
         const { error } = await supabaseBrowser.auth.signUp({
           email: authEmail,
           password: authPassword,
@@ -470,6 +755,81 @@ export default function QrStudioClient() {
     } finally {
       setAuthBusy(false);
     }
+  }
+
+  async function handleResetPassword() {
+    if (!authEmail.trim()) {
+      setAuthError("Enter your email address first to reset your password.");
+      return;
+    }
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const { error } = await supabaseBrowser.auth.resetPasswordForEmail(authEmail.trim(), {
+        redirectTo: window.location.origin,
+      });
+      if (error) throw error;
+      flashStatus("Password reset link sent to your email.");
+      setAuthModalOpen(false);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Could not send reset email.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!accessToken) return;
+    if (!window.confirm("Permanently delete your account and all your saved dynamic links?")) {
+      return;
+    }
+    try {
+      const res = await fetch("/api/account", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        flashStatus(data.error || "Could not delete account.");
+        return;
+      }
+      await supabaseBrowser.auth.signOut();
+      flashStatus("Your account and saved links have been deleted.");
+    } catch {
+      flashStatus("Network error deleting account.");
+    }
+  }
+
+  function handleDeleteLink(slug: string) {
+    if (!accessToken) return;
+    const removed = myLinks.find((l) => l.slug === slug);
+    setMyLinks((prev) => prev.filter((l) => l.slug !== slug));
+
+    let undone = false;
+    const timer = setTimeout(async () => {
+      if (undone) return;
+      try {
+        const res = await fetch(`/api/links?slug=${encodeURIComponent(slug)}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok) {
+          if (removed) setMyLinks((prev) => [removed, ...prev]);
+          const data = await res.json().catch(() => ({}));
+          pushToast(data.error || "Could not delete link.", "error");
+        }
+      } catch {
+        if (removed) setMyLinks((prev) => [removed, ...prev]);
+        pushToast("Network error deleting link.", "error");
+      }
+    }, 5500);
+
+    pushToast(`Deleted /r/${slug}`, "info", () => {
+      undone = true;
+      clearTimeout(timer);
+      if (removed) setMyLinks((prev) => [removed, ...prev]);
+      pushToast(`Restored /r/${slug}`, "success");
+    });
   }
 
   async function handleSaveEditedLink(slug: string) {
@@ -537,9 +897,11 @@ export default function QrStudioClient() {
     setIsUploadingTargetImg(true);
     setStatusMsg("Preparing direct upload...");
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const metaRes = await fetch("/api/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ fileType, fileSize: file.size }),
       });
       const meta = await metaRes.json();
@@ -785,8 +1147,47 @@ export default function QrStudioClient() {
     return new Promise((resolve) => canvas.toBlob((b) => resolve(b!), "image/png"));
   }
 
-  async function handleDownloadPng() {
-    const blob = await renderCompositePngBlob();
+  async function authorizeDownload(format: "png" | "svg"): Promise<boolean> {
+    if (!accessToken) {
+      setAuthModalOpen(true);
+      return false;
+    }
+    if (!FLAGS.enablePayments) {
+      return true;
+    }
+    const kind: QrDownloadKind = hasMemeBg ? "meme" : "normal";
+    try {
+      const res = await fetch("/api/downloads/authorize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ kind }),
+      });
+      const data = await res.json();
+      if (res.status === 402 || !data.allowed) {
+        setPendingFormat(format);
+        setPayError("");
+        setPayModalOpen(true);
+        return false;
+      }
+      if (!res.ok) {
+        flashStatus(data.error || "Could not authorize download.");
+        return false;
+      }
+      setFreeRemaining(data.freeRemaining ?? 0);
+      setNormalCredits(data.normalCredits ?? 0);
+      setMemeCredits(data.memeCredits ?? 0);
+      return true;
+    } catch {
+      flashStatus("Network error checking download balance.");
+      return false;
+    }
+  }
+
+  async function executePngDownload(preRenderedBlob?: Blob) {
+    const blob = preRenderedBlob ?? (await renderCompositePngBlob());
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -796,7 +1197,7 @@ export default function QrStudioClient() {
     flashStatus(`Downloaded ${exportSize}×${exportSize} PNG.`);
   }
 
-  function handleDownloadSvg() {
+  function executeSvgDownload() {
     const exportQr = new QRCodeStyling(buildOptions(exportSize, "svg"));
     exportQr.download({ name: "custom-qr-code", extension: "svg" });
     flashStatus(
@@ -806,13 +1207,159 @@ export default function QrStudioClient() {
     );
   }
 
-  async function handleCopyPng() {
+  async function handleDownloadPng() {
+    if (isDownloading) return;
+    setIsDownloading(true);
     try {
-      const blob = await renderCompositePngBlob();
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      flashStatus("QR code copied to clipboard.");
+      let blob: Blob;
+      try {
+        blob = await renderCompositePngBlob();
+      } catch {
+        flashStatus("Could not render QR image. Please check your meme/logo image.");
+        return;
+      }
+      const ok = await authorizeDownload("png");
+      if (ok) await executePngDownload(blob);
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
+  async function handleDownloadSvg() {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    try {
+      const ok = await authorizeDownload("svg");
+      if (ok) executeSvgDownload();
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
+  function loadRazorpayScript(): Promise<boolean> {
+    if (typeof window === "undefined") return Promise.resolve(false);
+    if ((window as unknown as { Razorpay?: unknown }).Razorpay) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.onload = () => resolve(true);
+      s.onerror = () => resolve(false);
+      document.body.appendChild(s);
+    });
+  }
+
+  async function handleBuyLemonSqueezy(packId: QrDownloadKind) {
+    if (!accessToken || payBusy) return;
+    setPayError("");
+    setPayBusy(true);
+    try {
+      const res = await fetch("/api/payments/lemonsqueezy/create-checkout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ packId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.checkoutUrl) {
+        setPayError(data.error || "Could not open international checkout.");
+        setPayBusy(false);
+        return;
+      }
+      window.location.href = data.checkoutUrl;
     } catch {
-      flashStatus("Clipboard copy not supported here. Use Download PNG.");
+      setPayError("Network error starting Lemon Squeezy checkout.");
+      setPayBusy(false);
+    }
+  }
+
+  async function handleBuyPack(packId: QrDownloadKind) {
+    if (!accessToken || payBusy) return;
+    setPayError("");
+    setPayBusy(true);
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded) {
+        setPayError("Could not load Razorpay Checkout. Check your connection.");
+        setPayBusy(false);
+        return;
+      }
+
+      const orderRes = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ packId }),
+      });
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        setPayError(orderData.error || "Could not start payment.");
+        setPayBusy(false);
+        return;
+      }
+
+      const RazorpayCtor = (
+        window as unknown as {
+          Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+        }
+      ).Razorpay;
+
+      const rzp = new RazorpayCtor({
+        key: orderData.keyId,
+        amount: orderData.amountPaise,
+        currency: orderData.currency,
+        name: "QR Studio",
+        description: orderData.label,
+        order_id: orderData.orderId,
+        prefill: { email: user?.email ?? "" },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const verifyRes = await fetch("/api/payments/verify", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify(response),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok) {
+              setPayError(verifyData.error || "Payment verification failed.");
+              return;
+            }
+            setNormalCredits(verifyData.normalCredits ?? 0);
+            setMemeCredits(verifyData.memeCredits ?? 0);
+            setPayModalOpen(false);
+            flashStatus("Payment verified! Starting your download...");
+
+            if (pendingFormat === "png") {
+              setPendingFormat(null);
+              await handleDownloadPng();
+            } else if (pendingFormat === "svg") {
+              setPendingFormat(null);
+              await handleDownloadSvg();
+            }
+          } catch {
+            setPayError("Network error verifying payment. Refresh to check your balance.");
+          } finally {
+            setPayBusy(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setPayBusy(false),
+        },
+      });
+      rzp.open();
+    } catch {
+      setPayError("Network error starting Razorpay payment.");
+      setPayBusy(false);
     }
   }
 
@@ -832,8 +1379,28 @@ export default function QrStudioClient() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="rounded-lg border border-[#e2e5ea] px-2.5 py-1.5 text-xs font-semibold text-[#5b6472] hover:bg-[#f1f3f5] hover:text-[#111827]"
+            >
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
             {user ? (
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayError("");
+                    setPayModalOpen(true);
+                  }}
+                  className="rounded-full bg-[#ecfdf3] px-2.5 py-1 text-xs font-semibold text-[#067647] hover:bg-[#d1fae5]"
+                >
+                  {freeRemaining > 0
+                    ? "1 Free Trial"
+                    : `${normalCredits} Normal · ${memeCredits} Meme`}
+                </button>
                 <span className="hidden text-xs font-medium text-[#5b6472] sm:inline">
                   {user.email}
                 </span>
@@ -857,30 +1424,6 @@ export default function QrStudioClient() {
                 Sign In / Sign Up
               </button>
             )}
-          <button
-            type="button"
-            onClick={() => {
-              setMode("link");
-              setLinkUrl("https://instagram.com");
-              setImageUrl("");
-              setShortUrl("");
-              setLogoDataUrl("");
-              setLogoName("");
-              setLogoSize(32);
-              setLogoMargin(6);
-              setHideBgDots(true);
-              applyPreset("classic");
-              setEcLevel("H");
-              setQuietZone(12);
-              setFrameStyle("none");
-              setFrameText("SCAN ME");
-              setExportSize(1000);
-              flashStatus("Reset to defaults.");
-            }}
-            className="rounded-lg border border-[#e2e5ea] px-3 py-1.5 text-xs font-semibold text-[#5b6472] hover:bg-[#f1f3f5] hover:text-[#111827]"
-          >
-            Reset
-          </button>
           </div>
         </div>
       </header>
@@ -1010,14 +1553,23 @@ export default function QrStudioClient() {
             </div>
 
             <div
+              role="button"
+              tabIndex={0}
+              aria-label="Upload center logo image"
               onClick={() => logoInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  logoInputRef.current?.click();
+                }
+              }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
                 const f = e.dataTransfer.files?.[0];
                 if (f) handleLogoFile(f);
               }}
-              className="mb-3.5 cursor-pointer rounded-xl border border-dashed border-[#cbd2dc] p-4 hover:border-[#1d4ed8] hover:bg-[#f8faff]"
+              className="mb-3.5 cursor-pointer rounded-xl border border-dashed border-[#cbd2dc] p-4 hover:border-[#1d4ed8] hover:bg-[#f8faff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
             >
               <input
                 ref={logoInputRef}
@@ -1584,27 +2136,21 @@ export default function QrStudioClient() {
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={isDownloading}
                 onClick={handleDownloadPng}
-                className="rounded-lg bg-[#1d4ed8] px-3 py-2.5 text-sm font-semibold text-white hover:bg-[#1e40af]"
+                className="rounded-lg bg-[#1d4ed8] px-3 py-2.5 text-sm font-semibold text-white hover:bg-[#1e40af] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] focus-visible:ring-offset-2 disabled:opacity-50"
               >
-                Download PNG
+                {isDownloading ? "Preparing..." : "Download PNG"}
               </button>
               <button
                 type="button"
+                disabled={isDownloading}
                 onClick={handleDownloadSvg}
-                className="rounded-lg bg-[#111827] px-3 py-2.5 text-sm font-semibold text-white hover:bg-[#1f2937]"
+                className="rounded-lg bg-[#111827] px-3 py-2.5 text-sm font-semibold text-white hover:bg-[#1f2937] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111827] focus-visible:ring-offset-2 disabled:opacity-50"
               >
-                Download SVG
+                {isDownloading ? "Preparing..." : "Download SVG"}
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleCopyPng}
-              className="mt-2.5 w-full rounded-lg border border-[#e2e5ea] bg-white px-3 py-2.5 text-sm font-semibold hover:bg-[#f1f3f5]"
-            >
-              Copy PNG to Clipboard
-            </button>
 
             <p className="mt-2.5 min-h-[18px] text-center text-xs text-[#5b6472]" role="status">
               {statusMsg}
@@ -1652,6 +2198,13 @@ export default function QrStudioClient() {
                           >
                             Edit
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLink(item.slug)}
+                            className="font-medium text-[#dc2626] hover:underline"
+                          >
+                            Delete
+                          </button>
                         </div>
                       </div>
                       {editingSlug === item.slug ? (
@@ -1684,76 +2237,436 @@ export default function QrStudioClient() {
                   ))}
                 </div>
               )}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e2e5ea] pt-3">
+                <button
+                  type="button"
+                  disabled={mfaBusy}
+                  onClick={mfaEnabled ? handleDisable2fa : handleStart2fa}
+                  className="text-xs font-medium text-[#1d4ed8] hover:underline disabled:opacity-50"
+                >
+                  {mfaEnabled ? "Disable 2FA (Enabled)" : "Enable 2FA (Authenticator)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteAccount}
+                  className="text-xs font-medium text-[#dc2626] hover:underline"
+                >
+                  Delete My Account &amp; Saved Links
+                </button>
+              </div>
             </div>
           )}
         </aside>
       </main>
 
-      {authModalOpen && (
+      <footer className="border-t border-[#e2e5ea] bg-white py-5 text-xs text-[#5b6472]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5">
+          <span>QR Studio</span>
+          <nav aria-label="Legal and support" className="flex flex-wrap gap-4">
+            <Link href="/privacy" className="hover:text-[#111827] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-[#111827] hover:underline">
+              Terms
+            </Link>
+            <Link href="/refund-policy" className="hover:text-[#111827] hover:underline">
+              Refund Policy
+            </Link>
+            <Link href="/cookies" className="hover:text-[#111827] hover:underline">
+              Cookies &amp; Storage
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowStorageNotice(true)}
+              className="hover:text-[#111827] hover:underline"
+            >
+              Cookie Preferences
+            </button>
+            <Link href="/contact" className="hover:text-[#111827] hover:underline">
+              Contact
+            </Link>
+          </nav>
+        </div>
+      </footer>
+
+      {showStorageNotice && (
+        <div
+          role="region"
+          aria-label="Cookie and storage preferences"
+          className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-xs text-[#374151] shadow-lg"
+        >
+          <p className="min-w-[220px] flex-1">
+            QR Studio uses essential storage for sign-in sessions. Allow optional preference cookies?{" "}
+            <Link href="/cookies" className="font-semibold text-[#1d4ed8] hover:underline">
+              Learn more
+            </Link>
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowStorageNotice(false);
+                try {
+                  localStorage.setItem("qr_studio_cookie_consent", "declined");
+                } catch {
+                  // Ignore storage errors
+                }
+              }}
+              className="rounded-lg border border-[#e2e5ea] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#f1f3f5]"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowStorageNotice(false);
+                try {
+                  localStorage.setItem("qr_studio_cookie_consent", "accepted");
+                } catch {
+                  // Ignore storage errors
+                }
+              }}
+              className="rounded-lg bg-[#111827] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1f2937]"
+            >
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed right-4 top-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              role="status"
+              className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
+                t.variant === "error"
+                  ? "border-[#fecaca] bg-[#fef2f2] text-[#991b1b]"
+                  : t.variant === "success"
+                  ? "border-[#bbf7d0] bg-[#ecfdf3] text-[#065f46]"
+                  : t.variant === "warning"
+                  ? "border-[#fde68a] bg-[#fffbeb] text-[#92400e]"
+                  : "border-[#e2e5ea] bg-white text-[#111827]"
+              }`}
+            >
+              <span className="flex-1">{t.message}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                {t.onUndo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      t.onUndo?.();
+                      dismissToast(t.id);
+                    }}
+                    className="rounded bg-[#111827] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#1f2937]"
+                  >
+                    Undo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Dismiss notification"
+                  onClick={() => dismissToast(t.id)}
+                  className="opacity-70 hover:opacity-100"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {mfaModalOpen && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-          onClick={() => setAuthModalOpen(false)}
+          onClick={() => setMfaModalOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mfa-modal-title"
             className="w-full max-w-sm rounded-2xl border border-[#e2e5ea] bg-white p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold">
-                {authMode === "signin" ? "Sign in to QR Studio" : "Create QR Studio Account"}
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="mfa-modal-title" className="text-base font-bold">
+                Set Up Two-Factor Auth (2FA)
               </h2>
               <button
                 type="button"
-                onClick={() => setAuthModalOpen(false)}
+                aria-label="Close 2FA modal"
+                onClick={() => setMfaModalOpen(false)}
                 className="text-sm text-[#5b6472] hover:text-[#111827]"
               >
                 ✕
               </button>
             </div>
+            <p className="text-xs text-[#5b6472]">
+              Scan this QR code with Google Authenticator or Authy, then enter the 6-digit code below.
+            </p>
+            {mfaQrSvg && (
+              <div className="my-3 grid place-items-center rounded-xl border border-[#e2e5ea] bg-white p-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mfaQrSvg} alt="2FA Authenticator QR Code" className="h-40 w-40" />
+              </div>
+            )}
+            {mfaSecret && (
+              <p className="mb-3 break-all rounded bg-[#f1f3f5] px-2.5 py-1.5 font-mono text-[11px] text-[#374151]">
+                Manual key: {mfaSecret}
+              </p>
+            )}
+            <form onSubmit={handleVerify2fa} className="space-y-2.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                placeholder="Enter 6-digit code"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+              />
+              {mfaError && <p className="text-xs text-[#dc2626]">{mfaError}</p>}
+              <button
+                type="submit"
+                disabled={mfaBusy}
+                className="w-full rounded-lg bg-[#1d4ed8] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1e40af] disabled:opacity-50"
+              >
+                {mfaBusy ? "Verifying..." : "Verify & Enable 2FA"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {payModalOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
+          onClick={() => setPayModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pay-modal-title"
+            className="w-full max-w-md rounded-2xl border border-[#e2e5ea] bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="pay-modal-title" className="text-base font-bold">
+                Pay to Download QR Code
+              </h2>
+              <button
+                type="button"
+                aria-label="Close payment modal"
+                onClick={() => setPayModalOpen(false)}
+                className="text-sm text-[#5b6472] hover:text-[#111827]"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-[#5b6472]">
+              Your 1 free trial download has been used. Choose your payment method per QR code download:
+            </p>
 
             <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => handleOAuth("google")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e2e5ea] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f1f3f5] disabled:opacity-50"
-              >
-                Continue with Google
-              </button>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => handleOAuth("github")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#111827] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1f2937] disabled:opacity-50"
-              >
-                Continue with GitHub
-              </button>
+              {([DOWNLOAD_PRICES[hasMemeBg ? "meme" : "normal"]] as DownloadPriceOption[]).map((opt) => (
+                <div key={opt.id} className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={payBusy}
+                    onClick={() => handleBuyPack(opt.id)}
+                    className="flex w-full items-center justify-between rounded-xl border border-[#1d4ed8] bg-[#f8faff] px-4 py-3 text-left hover:bg-[#eff6ff] disabled:opacity-50"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-[#111827]">{opt.label}</div>
+                      <div className="text-xs text-[#5b6472]">India · Razorpay (UPI, Cards, NetBanking)</div>
+                    </div>
+                    <span className="rounded-lg bg-[#111827] px-3 py-1.5 text-xs font-semibold text-white">
+                      Pay {opt.displayPrice}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={payBusy}
+                    onClick={() => handleBuyLemonSqueezy(opt.id)}
+                    className="flex w-full items-center justify-between rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-left hover:border-[#1d4ed8] hover:bg-[#f8faff] disabled:opacity-50"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-[#111827]">International Checkout</div>
+                      <div className="text-xs text-[#5b6472]">Global · Lemon Squeezy (Cards, Apple Pay, PayPal)</div>
+                    </div>
+                    <span className="rounded-lg bg-[#1d4ed8] px-3 py-1.5 text-xs font-semibold text-white">
+                      Pay {opt.usdPrice}
+                    </span>
+                  </button>
+                </div>
+              ))}
             </div>
 
-            <div className="my-4 flex items-center gap-2 text-xs text-[#5b6472]">
-              <div className="h-px flex-1 bg-[#e2e5ea]" />
-              <span>or use email</span>
-              <div className="h-px flex-1 bg-[#e2e5ea]" />
+            {payError && <p className="mt-3 text-xs text-[#dc2626]">{payError}</p>}
+
+            <p className="mt-4 text-[11px] text-[#5b6472]">
+              By purchasing, you agree to our{" "}
+              <Link href="/terms" className="underline">
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link href="/refund-policy" className="underline">
+                Refund Policy
+              </Link>
+              .
+            </p>
+          </div>
+        </div>
+      )}
+
+      {(authModalOpen || (authChecked && (!user || mfaRequired))) && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (user && !mfaRequired) setAuthModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-modal-title"
+            className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#e2e5ea] bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="auth-modal-title" className="text-base font-bold">
+                {authMode === "mfa_verify"
+                  ? "Two-Factor Verification"
+                  : authMode === "recovery"
+                  ? "Set New Password"
+                  : authMode === "signin"
+                  ? "Sign in to QR Studio"
+                  : "Create QR Studio Account"}
+              </h2>
+              {user && !mfaRequired && (
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setAuthModalOpen(false)}
+                  className="text-sm text-[#5b6472] hover:text-[#111827]"
+                >
+                  ✕
+                </button>
+              )}
             </div>
+
+            {authMode !== "recovery" && authMode !== "mfa_verify" && (
+              <>
+                <div className="mb-4 rounded-xl border border-[#e2e5ea] bg-[#f8fafc] p-3 text-xs leading-5 text-[#374151]">
+                  <p className="font-semibold text-[#111827]">Terms &amp; Conditions</p>
+                  <p className="mt-1">
+                    By signing in, you agree to use QR Studio lawfully, take responsibility for any links or media you upload, and acknowledge our{" "}
+                    <Link href="/terms" className="font-semibold text-[#1d4ed8] hover:underline">
+                      Terms &amp; Conditions
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/privacy" className="font-semibold text-[#1d4ed8] hover:underline">
+                      Privacy Policy
+                    </Link>
+                    .
+                  </p>
+                  <label className="mt-2.5 flex cursor-pointer items-start gap-2 font-medium text-[#111827]">
+                    <input
+                      type="checkbox"
+                      checked={termsAccepted}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setTermsAccepted(checked);
+                        setAuthError("");
+                        try {
+                          if (checked) localStorage.setItem("qr_studio_terms_accepted", "1");
+                          else localStorage.removeItem("qr_studio_terms_accepted");
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
+                    />
+                    <span>I accept the Terms &amp; Conditions and Privacy Policy</span>
+                  </label>
+                </div>
+
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => handleOAuth("google")}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e2e5ea] bg-white px-3 py-2 text-sm font-semibold hover:bg-[#f1f3f5] disabled:opacity-50"
+                  >
+                    Continue with Google
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => handleOAuth("github")}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#111827] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1f2937] disabled:opacity-50"
+                  >
+                    Continue with GitHub
+                  </button>
+                </div>
+
+                <div className="my-4 flex items-center gap-2 text-xs text-[#5b6472]">
+                  <div className="h-px flex-1 bg-[#e2e5ea]" />
+                  <span>or use email</span>
+                  <div className="h-px flex-1 bg-[#e2e5ea]" />
+                </div>
+              </>
+            )}
 
             <form onSubmit={handleEmailAuth} className="space-y-3">
-              <input
-                type="email"
-                required
-                placeholder="Email address"
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
-              />
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="Password (min 6 chars)"
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
-              />
+              {authMode === "mfa_verify" ? (
+                <>
+                  <p className="text-xs text-[#5b6472]">
+                    Enter the 6-digit code from your authenticator app to finish signing in.
+                  </p>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    placeholder="6-digit 2FA code"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                    className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                  />
+                </>
+              ) : (
+                <>
+                  {authMode !== "recovery" && (
+                    <input
+                      type="email"
+                      required
+                      placeholder="Email address"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                    />
+                  )}
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder={authMode === "recovery" ? "New password (min 6 chars)" : "Password (min 6 chars)"}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                  />
+                </>
+              )}
               {authError && <p className="text-xs text-[#dc2626]">{authError}</p>}
               <button
                 type="submit"
@@ -1762,25 +2675,41 @@ export default function QrStudioClient() {
               >
                 {authBusy
                   ? "Please wait..."
+                  : authMode === "mfa_verify"
+                  ? "Verify 2FA Code"
+                  : authMode === "recovery"
+                  ? "Update Password"
                   : authMode === "signin"
                   ? "Sign In"
                   : "Create Account"}
               </button>
+              {authMode === "signin" && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleResetPassword}
+                  className="w-full text-center text-xs font-medium text-[#5b6472] hover:text-[#111827] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              )}
             </form>
 
-            <p className="mt-4 text-center text-xs text-[#5b6472]">
-              {authMode === "signin" ? "Don't have an account? " : "Already have an account? "}
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthError("");
-                  setAuthMode(authMode === "signin" ? "signup" : "signin");
-                }}
-                className="font-semibold text-[#1d4ed8] hover:underline"
-              >
-                {authMode === "signin" ? "Create one" : "Sign in"}
-              </button>
-            </p>
+            {authMode !== "recovery" && authMode !== "mfa_verify" && (
+              <p className="mt-4 text-center text-xs text-[#5b6472]">
+                {authMode === "signin" ? "Don't have an account? " : "Already have an account? "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError("");
+                    setAuthMode(authMode === "signin" ? "signup" : "signin");
+                  }}
+                  className="font-semibold text-[#1d4ed8] hover:underline"
+                >
+                  {authMode === "signin" ? "Create one" : "Sign in"}
+                </button>
+              </p>
+            )}
           </div>
         </div>
       )}
