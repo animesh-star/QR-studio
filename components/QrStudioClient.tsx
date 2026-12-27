@@ -1492,6 +1492,7 @@ export default function QrStudioClient() {
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-[#5b6472]">Quick fill:</span>
                   {[
+                    ["Website", "https://"],
                     ["Instagram", "https://instagram.com/"],
                     ["YouTube", "https://youtube.com/@"],
                     ["X / Twitter", "https://x.com/"],
