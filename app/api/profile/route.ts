@@ -27,7 +27,7 @@ export async function GET(request: Request) {
 
     const { data, error } = await supabase
       .from("user_profiles")
-      .select("email, full_name, avatar_url, auth_provider, signup_source, is_adult, age_verified_at, terms_accepted_at, last_seen_at")
+      .select("email, full_name, avatar_url, auth_provider, signup_source, country, is_adult, age_verified_at, terms_accepted_at, last_seen_at")
       .eq("user_id", userData.user.id)
       .maybeSingle();
 
@@ -39,6 +39,7 @@ export async function GET(request: Request) {
       isAdult: data ? data.is_adult : null,
       authProvider: data?.auth_provider ?? null,
       fullName: data?.full_name ?? null,
+      country: data?.country ?? null,
       ageVerifiedAt: data?.age_verified_at ?? null,
     });
   } catch {
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
 
-  let body: { isAdult?: unknown; termsAccepted?: unknown };
+  let body: { isAdult?: unknown; termsAccepted?: unknown; country?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -76,6 +77,11 @@ export async function POST(request: Request) {
   if (body.isAdult !== undefined && typeof body.isAdult !== "boolean") {
     return NextResponse.json({ error: "Field 'isAdult' must be a boolean." }, { status: 400 });
   }
+
+  const bodyCountry =
+    typeof body.country === "string" && body.country.trim().length >= 2
+      ? body.country.trim().slice(0, 64)
+      : null;
 
   try {
     const supabase = getSupabaseAdmin();
@@ -101,6 +107,7 @@ export async function POST(request: Request) {
       typeof appMeta.provider === "string" ? appMeta.provider : "email";
     const signupSource = new URL(request.url).origin;
     const country =
+      bodyCountry ||
       request.headers.get("x-nf-country") ||
       request.headers.get("x-country") ||
       request.headers.get("cf-ipcountry") ||
@@ -130,7 +137,7 @@ export async function POST(request: Request) {
     const { data: saved, error } = await supabase
       .from("user_profiles")
       .upsert(payload, { onConflict: "user_id" })
-      .select("is_adult, auth_provider, full_name")
+      .select("is_adult, auth_provider, full_name, country")
       .single();
 
     if (error) {
@@ -141,6 +148,7 @@ export async function POST(request: Request) {
       isAdult: saved.is_adult,
       authProvider: saved.auth_provider,
       fullName: saved.full_name,
+      country: saved.country,
     });
   } catch {
     return NextResponse.json({ error: "Profile service unavailable." }, { status: 500 });

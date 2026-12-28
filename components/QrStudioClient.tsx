@@ -30,6 +30,29 @@ interface SavedLink {
   created_at: string;
 }
 
+const FREE_TRIAL_COUNTRIES = [
+  "India",
+  "United States",
+  "United Kingdom",
+  "Canada",
+  "Australia",
+  "United Arab Emirates",
+  "Singapore",
+  "Germany",
+  "France",
+  "Japan",
+  "Brazil",
+  "Indonesia",
+  "Malaysia",
+  "Netherlands",
+  "Saudi Arabia",
+  "South Africa",
+  "South Korea",
+  "Spain",
+  "Italy",
+  "Other",
+] as const;
+
 const PREVIEW_SIZE = 250;
 
 type PresetKey = "classic" | "ocean" | "sunset" | "forest" | "berry" | "slate";
@@ -194,7 +217,9 @@ export default function QrStudioClient() {
   const [authChecked, setAuthChecked] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [ageChoice, setAgeChoice] = useState<"yes" | "no" | "">("");
+  const [countryChoice, setCountryChoice] = useState("");
   const [savedIsAdult, setSavedIsAdult] = useState<boolean | null>(null);
+  const [savedCountry, setSavedCountry] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup" | "recovery" | "mfa_verify">("signin");
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -488,11 +513,14 @@ export default function QrStudioClient() {
   const syncAgeProfile = useCallback(async (token: string) => {
     try {
       let pendingAge: boolean | undefined;
+      let pendingCountry: string | undefined;
       let acceptedTerms = false;
       try {
         const stored = localStorage.getItem("qr_studio_is_adult");
         if (stored === "yes") pendingAge = true;
         else if (stored === "no") pendingAge = false;
+        const storedCountry = localStorage.getItem("qr_studio_country");
+        if (storedCountry) pendingCountry = storedCountry;
         acceptedTerms = localStorage.getItem("qr_studio_terms_accepted") === "1";
       } catch {
         // Ignore storage errors
@@ -506,12 +534,14 @@ export default function QrStudioClient() {
         },
         body: JSON.stringify({
           ...(pendingAge !== undefined ? { isAdult: pendingAge } : {}),
+          ...(pendingCountry ? { country: pendingCountry } : {}),
           ...(acceptedTerms ? { termsAccepted: true } : {}),
         }),
       });
       if (postRes.ok) {
         const data = await postRes.json();
         setSavedIsAdult(typeof data.isAdult === "boolean" ? data.isAdult : null);
+        setSavedCountry(typeof data.country === "string" ? data.country : null);
         return;
       }
 
@@ -521,6 +551,7 @@ export default function QrStudioClient() {
       if (res.ok) {
         const data = await res.json();
         setSavedIsAdult(typeof data.isAdult === "boolean" ? data.isAdult : null);
+        setSavedCountry(typeof data.country === "string" ? data.country : null);
       }
     } catch {
       // Ignore transient profile errors
@@ -602,6 +633,10 @@ export default function QrStudioClient() {
       const savedAge = localStorage.getItem("qr_studio_is_adult");
       if (savedAge === "yes" || savedAge === "no") {
         setAgeChoice(savedAge);
+      }
+      const storedCountry = localStorage.getItem("qr_studio_country");
+      if (storedCountry) {
+        setCountryChoice(storedCountry);
       }
       const savedConsent = localStorage.getItem("qr_studio_cookie_consent");
       if (savedConsent !== "accepted" && savedConsent !== "declined") {
@@ -735,6 +770,10 @@ export default function QrStudioClient() {
       setAuthError("Please select whether you are 18+ or under 18.");
       return;
     }
+    if (!countryChoice) {
+      setAuthError("Please select your country.");
+      return;
+    }
     setAuthError("");
     setAuthBusy(true);
     const { error } = await supabaseBrowser.auth.signInWithOAuth({
@@ -756,6 +795,10 @@ export default function QrStudioClient() {
       }
       if (!ageChoice) {
         setAuthError("Please select whether you are 18+ or under 18.");
+        return;
+      }
+      if (!countryChoice) {
+        setAuthError("Please select your country.");
         return;
       }
     }
@@ -2256,6 +2299,11 @@ export default function QrStudioClient() {
                       {savedIsAdult ? "18+" : "Under 18"}
                     </span>
                   )}
+                  {savedCountry && (
+                    <span className="rounded-full bg-[#f1f3f5] px-2 py-0.5 text-[11px] font-semibold text-[#5b6472]">
+                      {savedCountry}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -2664,6 +2712,35 @@ export default function QrStudioClient() {
 
             {authMode !== "recovery" && authMode !== "mfa_verify" && (
               <>
+                <div className="mb-3 rounded-xl border border-[#e2e5ea] bg-[#f8fafc] p-3 text-xs leading-5 text-[#374151]">
+                  <label htmlFor="country-select" className="block font-semibold text-[#111827]">
+                    Select Your Country
+                  </label>
+                  <select
+                    id="country-select"
+                    value={countryChoice}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCountryChoice(val);
+                      setAuthError("");
+                      try {
+                        if (val) localStorage.setItem("qr_studio_country", val);
+                        else localStorage.removeItem("qr_studio_country");
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-[#e2e5ea] bg-white px-2.5 py-2 text-xs text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                  >
+                    <option value="">-- Choose your country --</option>
+                    {FREE_TRIAL_COUNTRIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="mb-3 rounded-xl border border-[#e2e5ea] bg-[#f8fafc] p-3 text-xs leading-5 text-[#374151]">
                   <p className="font-semibold text-[#111827]">Age Verification (18+)</p>
                   <p className="mt-0.5 text-[#5b6472]">Are you 18 years or older?</p>
