@@ -100,6 +100,12 @@ export async function POST(request: Request) {
     const authProvider =
       typeof appMeta.provider === "string" ? appMeta.provider : "email";
     const signupSource = new URL(request.url).origin;
+    const country =
+      request.headers.get("x-nf-country") ||
+      request.headers.get("x-country") ||
+      request.headers.get("cf-ipcountry") ||
+      request.headers.get("x-vercel-ip-country") ||
+      null;
     const nowIso = new Date().toISOString();
 
     const payload: Record<string, unknown> = {
@@ -109,6 +115,7 @@ export async function POST(request: Request) {
       avatar_url: avatarUrl,
       auth_provider: authProvider,
       signup_source: signupSource,
+      ...(country ? { country } : {}),
       last_seen_at: nowIso,
     };
 

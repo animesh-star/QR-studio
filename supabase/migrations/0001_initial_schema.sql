@@ -433,6 +433,7 @@ create table if not exists public.user_profiles (
   avatar_url text,
   auth_provider text,
   signup_source text,
+  country text,
   is_adult boolean not null default false,
   age_verified_at timestamptz not null default now(),
   terms_accepted_at timestamptz,
@@ -445,6 +446,7 @@ alter table public.user_profiles
   add column if not exists avatar_url text,
   add column if not exists auth_provider text,
   add column if not exists signup_source text,
+  add column if not exists country text,
   add column if not exists terms_accepted_at timestamptz,
   add column if not exists last_seen_at timestamptz not null default now();
 
@@ -454,3 +456,67 @@ drop policy if exists "Users read own profile" on public.user_profiles;
 create policy "Users read own profile"
   on public.user_profiles for select
   using (auth.uid() = user_id);
+
+-- Auto-populate user_profiles whenever a new user signs up (Google, GitHub, Email)
+create or replace function public.handle_new_user_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.user_profiles (
+    user_id,
+    email,
+    full_name,
+    avatar_url,
+    auth_provider,
+    last_seen_at
+  )
+  values (
+    new.id,
+    new.email,
+    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', new.raw_user_meta_data->>'user_name'),
+    new.raw_user_meta_data->>'avatar_url',
+    coalesce(new.raw_app_meta_data->>'provider', 'email'),
+    now()
+  )
+  on conflict (user_id) do update
+  set
+    email = coalesce(excluded.email, public.user_profiles.email),
+    full_name = coalesce(excluded.full_name, public.user_profiles.full_name),
+    avatar_url = coalesce(excluded.avatar_url, public.user_profiles.avatar_url),
+    auth_provider = coalesce(excluded.auth_provider, public.user_profiles.auth_provider),
+    last_seen_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_profile on auth.users;
+create trigger on_auth_user_created_profile
+  after insert on auth.users
+  for each row execute function public.handle_new_user_profile();
+
+-- Backfill all existing auth.users into user_profiles
+insert into public.user_profiles (
+  user_id,
+  email,
+  full_name,
+  avatar_url,
+  auth_provider,
+  last_seen_at
+)
+select
+  u.id,
+  u.email,
+  coalesce(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', u.raw_user_meta_data->>'user_name'),
+  u.raw_user_meta_data->>'avatar_url',
+  coalesce(u.raw_app_meta_data->>'provider', 'email'),
+  coalesce(u.last_sign_in_at, u.created_at, now())
+from auth.users u
+on conflict (user_id) do update
+set
+  email = coalesce(excluded.email, public.user_profiles.email),
+  full_name = coalesce(excluded.full_name, public.user_profiles.full_name),
+  avatar_url = coalesce(excluded.avatar_url, public.user_profiles.avatar_url),
+  auth_provider = coalesce(excluded.auth_provider, public.user_profiles.auth_provider);
