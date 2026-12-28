@@ -1428,7 +1428,13 @@ export default function QrStudioClient() {
 
       const RazorpayCtor = (
         window as unknown as {
-          Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+          Razorpay: new (opts: Record<string, unknown>) => {
+            open: () => void;
+            on?: (
+              event: string,
+              handler: (resp: { error?: { description?: string; reason?: string } }) => void
+            ) => void;
+          };
         }
       ).Razorpay;
 
@@ -1478,8 +1484,18 @@ export default function QrStudioClient() {
           }
         },
         modal: {
-          ondismiss: () => setPayBusy(false),
+          ondismiss: () => {
+            setPayBusy(false);
+            setPayError("Payment cancelled. You can try again whenever you're ready.");
+          },
         },
+      });
+      rzp.on?.("payment.failed", (resp) => {
+        setPayBusy(false);
+        setPayError(
+          resp?.error?.description ||
+            "Payment failed. Please check your payment method and try again."
+        );
       });
       rzp.open();
     } catch {
