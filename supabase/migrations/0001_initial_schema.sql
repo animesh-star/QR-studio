@@ -425,12 +425,28 @@ create policy "Users read own downloaded_qrs"
   on public.downloaded_qrs for select
   using (auth.uid() = user_id);
 
--- User age verification status (18+ yes/no, without storing date of birth)
+-- User profile & age verification (no DOB/phone/Aadhaar stored)
 create table if not exists public.user_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  is_adult boolean not null,
-  age_verified_at timestamptz not null default now()
+  email text,
+  full_name text,
+  avatar_url text,
+  auth_provider text,
+  signup_source text,
+  is_adult boolean not null default false,
+  age_verified_at timestamptz not null default now(),
+  terms_accepted_at timestamptz,
+  last_seen_at timestamptz not null default now()
 );
+
+alter table public.user_profiles
+  add column if not exists email text,
+  add column if not exists full_name text,
+  add column if not exists avatar_url text,
+  add column if not exists auth_provider text,
+  add column if not exists signup_source text,
+  add column if not exists terms_accepted_at timestamptz,
+  add column if not exists last_seen_at timestamptz not null default now();
 
 alter table public.user_profiles enable row level security;
 

@@ -27,7 +27,7 @@ export async function GET(request: Request) {
 
     const { data, error } = await supabase
       .from("user_profiles")
-      .select("is_adult, age_verified_at")
+      .select("email, full_name, avatar_url, auth_provider, signup_source, is_adult, age_verified_at, terms_accepted_at, last_seen_at")
       .eq("user_id", userData.user.id)
       .maybeSingle();
 
@@ -37,6 +37,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       isAdult: data ? data.is_adult : null,
+      authProvider: data?.auth_provider ?? null,
+      fullName: data?.full_name ?? null,
       ageVerifiedAt: data?.age_verified_at ?? null,
     });
   } catch {
@@ -64,14 +66,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   }
 
-  let body: { isAdult?: unknown };
+  let body: { isAdult?: unknown; termsAccepted?: unknown };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  if (typeof body.isAdult !== "boolean") {
+  if (body.isAdult !== undefined && typeof body.isAdult !== "boolean") {
     return NextResponse.json({ error: "Field 'isAdult' must be a boolean." }, { status: 400 });
   }
 
@@ -82,20 +84,57 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid or expired session." }, { status: 401 });
     }
 
-    const { error } = await supabase.from("user_profiles").upsert(
-      {
-        user_id: userData.user.id,
-        is_adult: body.isAdult,
-        age_verified_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" }
-    );
+    const u = userData.user;
+    const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+    const appMeta = (u.app_metadata ?? {}) as Record<string, unknown>;
 
-    if (error) {
-      return NextResponse.json({ error: "Could not save age preference." }, { status: 500 });
+    const fullName =
+      typeof meta.full_name === "string"
+        ? meta.full_name
+        : typeof meta.name === "string"
+        ? meta.name
+        : typeof meta.user_name === "string"
+        ? meta.user_name
+        : null;
+    const avatarUrl = typeof meta.avatar_url === "string" ? meta.avatar_url : null;
+    const authProvider =
+      typeof appMeta.provider === "string" ? appMeta.provider : "email";
+    const signupSource = new URL(request.url).origin;
+    const nowIso = new Date().toISOString();
+
+    const payload: Record<string, unknown> = {
+      user_id: u.id,
+      email: u.email ?? null,
+      full_name: fullName,
+      avatar_url: avatarUrl,
+      auth_provider: authProvider,
+      signup_source: signupSource,
+      last_seen_at: nowIso,
+    };
+
+    if (typeof body.isAdult === "boolean") {
+      payload.is_adult = body.isAdult;
+      payload.age_verified_at = nowIso;
+    }
+    if (body.termsAccepted === true) {
+      payload.terms_accepted_at = nowIso;
     }
 
-    return NextResponse.json({ isAdult: body.isAdult });
+    const { data: saved, error } = await supabase
+      .from("user_profiles")
+      .upsert(payload, { onConflict: "user_id" })
+      .select("is_adult, auth_provider, full_name")
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: "Could not save profile." }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      isAdult: saved.is_adult,
+      authProvider: saved.auth_provider,
+      fullName: saved.full_name,
+    });
   } catch {
     return NextResponse.json({ error: "Profile service unavailable." }, { status: 500 });
   }

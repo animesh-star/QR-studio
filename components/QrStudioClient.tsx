@@ -487,28 +487,32 @@ export default function QrStudioClient() {
 
   const syncAgeProfile = useCallback(async (token: string) => {
     try {
-      let pendingAge: boolean | null = null;
+      let pendingAge: boolean | undefined;
+      let acceptedTerms = false;
       try {
         const stored = localStorage.getItem("qr_studio_is_adult");
         if (stored === "yes") pendingAge = true;
         else if (stored === "no") pendingAge = false;
+        acceptedTerms = localStorage.getItem("qr_studio_terms_accepted") === "1";
       } catch {
         // Ignore storage errors
       }
 
-      if (pendingAge !== null) {
-        const postRes = await fetch("/api/profile", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ isAdult: pendingAge }),
-        });
-        if (postRes.ok) {
-          setSavedIsAdult(pendingAge);
-          return;
-        }
+      const postRes = await fetch("/api/profile", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...(pendingAge !== undefined ? { isAdult: pendingAge } : {}),
+          ...(acceptedTerms ? { termsAccepted: true } : {}),
+        }),
+      });
+      if (postRes.ok) {
+        const data = await postRes.json();
+        setSavedIsAdult(typeof data.isAdult === "boolean" ? data.isAdult : null);
+        return;
       }
 
       const res = await fetch("/api/profile", {
