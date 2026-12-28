@@ -450,6 +450,9 @@ alter table public.user_profiles
   add column if not exists terms_accepted_at timestamptz,
   add column if not exists last_seen_at timestamptz not null default now();
 
+alter table public.user_profiles
+  alter column is_adult set default false;
+
 alter table public.user_profiles enable row level security;
 
 drop policy if exists "Users read own profile" on public.user_profiles;
@@ -471,6 +474,7 @@ begin
     full_name,
     avatar_url,
     auth_provider,
+    is_adult,
     last_seen_at
   )
   values (
@@ -479,6 +483,7 @@ begin
     coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', new.raw_user_meta_data->>'user_name'),
     new.raw_user_meta_data->>'avatar_url',
     coalesce(new.raw_app_meta_data->>'provider', 'email'),
+    false,
     now()
   )
   on conflict (user_id) do update
@@ -504,6 +509,7 @@ insert into public.user_profiles (
   full_name,
   avatar_url,
   auth_provider,
+  is_adult,
   last_seen_at
 )
 select
@@ -512,6 +518,7 @@ select
   coalesce(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', u.raw_user_meta_data->>'user_name'),
   u.raw_user_meta_data->>'avatar_url',
   coalesce(u.raw_app_meta_data->>'provider', 'email'),
+  false,
   coalesce(u.last_sign_in_at, u.created_at, now())
 from auth.users u
 on conflict (user_id) do update
