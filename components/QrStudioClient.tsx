@@ -254,6 +254,13 @@ export default function QrStudioClient() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [payError, setPayError] = useState("");
   const [pendingFormat, setPendingFormat] = useState<"png" | "svg" | null>(null);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
+  const [reviewPackId, setReviewPackId] = useState<QrDownloadKind | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState("");
 
   const [scanStatus, setScanStatus] = useState<"good" | "warn" | "fail">("good");
   const [scanLabel, setScanLabel] = useState("Verified Scannable");
@@ -1521,6 +1528,13 @@ export default function QrStudioClient() {
               setPendingFormat(null);
               await handleDownloadSvg();
             }
+
+            setReviewOrderId(response.razorpay_order_id);
+            setReviewPackId(packId);
+            setReviewRating(5);
+            setReviewComment("");
+            setReviewError("");
+            setReviewModalOpen(true);
           } catch {
             setPayError("Network error verifying payment. Refresh to check your balance.");
           } finally {
@@ -1545,6 +1559,46 @@ export default function QrStudioClient() {
     } catch {
       setPayError("Network error starting Razorpay payment.");
       setPayBusy(false);
+    }
+  }
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!accessToken || reviewBusy) return;
+    const trimmed = reviewComment.trim();
+    if (!trimmed) {
+      setReviewError("Please write a short comment before submitting.");
+      return;
+    }
+    setReviewError("");
+    setReviewBusy(true);
+    try {
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          rating: reviewRating,
+          comment: trimmed,
+          orderId: reviewOrderId,
+          packId: reviewPackId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReviewError(data.error || "Could not submit feedback.");
+        setReviewBusy(false);
+        return;
+      }
+      setReviewModalOpen(false);
+      setReviewComment("");
+      pushToast("Thank you for your feedback!", "success");
+    } catch {
+      setReviewError("Network error submitting feedback.");
+    } finally {
+      setReviewBusy(false);
     }
   }
 
@@ -2750,6 +2804,98 @@ export default function QrStudioClient() {
               </Link>
               .
             </p>
+          </div>
+        </div>
+      )}
+
+      {reviewModalOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setReviewModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-modal-title"
+            className="w-full max-w-md rounded-2xl border border-[#e2e5ea] bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="review-modal-title" className="text-base font-bold text-[#111827]">
+                How was your experience?
+              </h2>
+              <button
+                type="button"
+                aria-label="Close feedback modal"
+                onClick={() => setReviewModalOpen(false)}
+                className="rounded-md px-2 py-1 text-sm text-[#5b6472] hover:bg-[#f1f3f5] hover:text-[#111827]"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-[#5b6472]">
+              Thank you for your purchase! Share a quick rating and review to help us improve QR Studio.
+            </p>
+
+            <form onSubmit={handleSubmitReview} className="space-y-4">
+              <div>
+                <span className="block text-xs font-semibold text-[#374151]">Rating</span>
+                <div className="mt-1.5 flex items-center gap-2" role="group" aria-label="Star rating">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      aria-label={`Rate ${star} out of 5 stars`}
+                      aria-pressed={reviewRating === star}
+                      onClick={() => setReviewRating(star)}
+                      className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+                        star <= reviewRating
+                          ? "border-[#f59e0b] bg-[#fffbeb] text-[#b45309]"
+                          : "border-[#e2e5ea] bg-white text-[#9ca3af] hover:bg-[#f8fafc]"
+                      }`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                  <span className="ml-1 text-xs font-medium text-[#5b6472]">{reviewRating}/5</span>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="review-comment" className="block text-xs font-semibold text-[#374151]">
+                  Your Feedback
+                </label>
+                <textarea
+                  id="review-comment"
+                  rows={3}
+                  maxLength={1000}
+                  required
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Tell us what you liked or what we can improve..."
+                  className="mt-1.5 w-full rounded-xl border border-[#e2e5ea] bg-white px-3 py-2 text-sm text-[#111827] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8]"
+                />
+              </div>
+
+              {reviewError && <p className="text-xs text-[#dc2626]">{reviewError}</p>}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewModalOpen(false)}
+                  className="rounded-lg border border-[#e2e5ea] px-3.5 py-2 text-xs font-semibold text-[#374151] hover:bg-[#f1f3f5]"
+                >
+                  Skip
+                </button>
+                <button
+                  type="submit"
+                  disabled={reviewBusy}
+                  className="rounded-lg bg-[#111827] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1f2937] disabled:opacity-50"
+                >
+                  {reviewBusy ? "Submitting..." : "Submit Feedback"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
