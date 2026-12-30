@@ -697,10 +697,6 @@ export default function QrStudioClient() {
   useEffect(() => {
     setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
     try {
-      if (new URLSearchParams(window.location.search).get("ls") === "success") {
-        pushToast("Payment completed! Your download credit will appear shortly.", "success");
-        window.history.replaceState({}, "", window.location.pathname);
-      }
       if (localStorage.getItem("qr_studio_terms_accepted") === "1") {
         setTermsAccepted(true);
       }
@@ -1445,32 +1441,6 @@ export default function QrStudioClient() {
       s.onerror = () => resolve(false);
       document.body.appendChild(s);
     });
-  }
-
-  async function handleBuyLemonSqueezy(packId: QrDownloadKind) {
-    if (!accessToken || payBusy) return;
-    setPayError("");
-    setPayBusy(true);
-    try {
-      const res = await fetch("/api/payments/lemonsqueezy/create-checkout", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ packId }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.checkoutUrl) {
-        setPayError(data.error || "Could not open international checkout.");
-        setPayBusy(false);
-        return;
-      }
-      window.location.href = data.checkoutUrl;
-    } catch {
-      setPayError("Network error starting Lemon Squeezy checkout.");
-      setPayBusy(false);
-    }
   }
 
   async function handleBuyPack(packId: QrDownloadKind) {
@@ -2742,25 +2712,10 @@ export default function QrStudioClient() {
                   >
                     <div>
                       <div className="text-sm font-semibold text-[#111827]">{opt.label}</div>
-                      <div className="text-xs text-[#5b6472]">India · Razorpay (UPI, Cards, NetBanking)</div>
+                      <div className="text-xs text-[#5b6472]">Razorpay · UPI, Cards, NetBanking &amp; PayPal</div>
                     </div>
                     <span className="rounded-lg bg-[#111827] px-3 py-1.5 text-xs font-semibold text-white">
                       Pay {opt.displayPrice}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={payBusy}
-                    onClick={() => handleBuyLemonSqueezy(opt.id)}
-                    className="flex w-full items-center justify-between rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-left hover:border-[#1d4ed8] hover:bg-[#f8faff] disabled:opacity-50"
-                  >
-                    <div>
-                      <div className="text-sm font-semibold text-[#111827]">International Checkout</div>
-                      <div className="text-xs text-[#5b6472]">Global · Lemon Squeezy (Cards, Apple Pay, PayPal)</div>
-                    </div>
-                    <span className="rounded-lg bg-[#1d4ed8] px-3 py-1.5 text-xs font-semibold text-white">
-                      Pay {opt.usdPrice}
                     </span>
                   </button>
                 </div>
