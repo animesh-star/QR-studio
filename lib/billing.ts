@@ -6,6 +6,7 @@ export interface DownloadPriceOption {
   description: string;
   credits: number;
   amountPaise: number;
+  amountUsdCents: number;
   displayPrice: string;
   usdPrice: string;
 }
@@ -17,6 +18,7 @@ export const DOWNLOAD_PRICES: Record<QrDownloadKind, DownloadPriceOption> = {
     description: "1 high-res PNG or vector SVG QR download",
     credits: 1,
     amountPaise: 1000,
+    amountUsdCents: 100,
     displayPrice: "₹10",
     usdPrice: "$1",
   },
@@ -26,6 +28,7 @@ export const DOWNLOAD_PRICES: Record<QrDownloadKind, DownloadPriceOption> = {
     description: "1 high-res printable Meme QR Card download",
     credits: 1,
     amountPaise: 2000,
+    amountUsdCents: 200,
     displayPrice: "₹20",
     usdPrice: "$2",
   },

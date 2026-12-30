@@ -1443,7 +1443,7 @@ export default function QrStudioClient() {
     });
   }
 
-  async function handleBuyPack(packId: QrDownloadKind) {
+  async function handleBuyPack(packId: QrDownloadKind, currency: "INR" | "USD" = "INR") {
     if (!accessToken || payBusy) return;
     setPayError("");
     setPayBusy(true);
@@ -1461,7 +1461,7 @@ export default function QrStudioClient() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ packId }),
+        body: JSON.stringify({ packId, currency }),
       });
       const orderData = await orderRes.json();
       if (!orderRes.ok) {
@@ -2707,15 +2707,30 @@ export default function QrStudioClient() {
                   <button
                     type="button"
                     disabled={payBusy}
-                    onClick={() => handleBuyPack(opt.id)}
+                    onClick={() => handleBuyPack(opt.id, "INR")}
                     className="flex w-full items-center justify-between rounded-xl border border-[#1d4ed8] bg-[#f8faff] px-4 py-3 text-left hover:bg-[#eff6ff] disabled:opacity-50"
                   >
                     <div>
                       <div className="text-sm font-semibold text-[#111827]">{opt.label}</div>
-                      <div className="text-xs text-[#5b6472]">Razorpay · UPI, Cards, NetBanking &amp; PayPal</div>
+                      <div className="text-xs text-[#5b6472]">India · Razorpay (UPI, Cards, NetBanking)</div>
                     </div>
                     <span className="rounded-lg bg-[#111827] px-3 py-1.5 text-xs font-semibold text-white">
                       Pay {opt.displayPrice}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={payBusy}
+                    onClick={() => handleBuyPack(opt.id, "USD")}
+                    className="flex w-full items-center justify-between rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-left hover:border-[#1d4ed8] hover:bg-[#f8faff] disabled:opacity-50"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-[#111827]">PayPal &amp; International Cards</div>
+                      <div className="text-xs text-[#5b6472]">Global · Razorpay USD Checkout (PayPal, Visa, Mastercard)</div>
+                    </div>
+                    <span className="rounded-lg bg-[#1d4ed8] px-3 py-1.5 text-xs font-semibold text-white">
+                      Pay {opt.usdPrice}
                     </span>
                   </button>
                 </div>

@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { packId?: unknown };
+  let body: { packId?: unknown; currency?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -45,6 +45,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid QR download type." }, { status: 400 });
   }
 
+  const currency = body.currency === "USD" ? "USD" : "INR";
+  const amount = currency === "USD" ? pack.amountUsdCents : pack.amountPaise;
+
   try {
     const supabase = getSupabaseAdmin();
     const { data: userData, error: userErr } = await supabase.auth.getUser(token);
@@ -54,13 +57,14 @@ export async function POST(request: Request) {
 
     const userId = userData.user.id;
 
-    // Reuse an unpaid order from the last 10 minutes for the same pack to prevent duplicate orders
+    // Reuse an unpaid order from the last 10 minutes for the same pack & currency to prevent duplicate orders
     const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: existingOrder } = await supabase
       .from("payment_orders")
       .select("order_id, amount_paise")
       .eq("user_id", userId)
       .eq("pack_id", pack.id)
+      .eq("amount_paise", amount)
       .eq("status", "created")
       .gte("created_at", tenMinAgo)
       .order("created_at", { ascending: false })
@@ -72,7 +76,7 @@ export async function POST(request: Request) {
         {
           orderId: existingOrder.order_id,
           amountPaise: existingOrder.amount_paise,
-          currency: "INR",
+          currency,
           keyId,
           label: pack.label,
           credits: pack.credits,
@@ -90,13 +94,14 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        amount: pack.amountPaise,
-        currency: "INR",
+        amount,
+        currency,
         receipt: `qr_${Date.now()}`,
         notes: {
           user_id: userId,
           pack_id: pack.id,
           credits: String(pack.credits),
+          currency,
         },
       }),
     });
@@ -112,7 +117,7 @@ export async function POST(request: Request) {
       user_id: userId,
       pack_id: pack.id,
       credits: pack.credits,
-      amount_paise: pack.amountPaise,
+      amount_paise: amount,
       status: "created",
     });
 
