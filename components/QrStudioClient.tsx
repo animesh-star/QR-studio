@@ -260,11 +260,13 @@ export default function QrStudioClient() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [decodedTarget, setDecodedTarget] = useState("https://instagram.com");
   const [statusMsg, setStatusMsg] = useState("");
+  const [screenBlocked, setScreenBlocked] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const qrRef = useRef<QRCodeStyling | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const memeInputRef = useRef<HTMLInputElement>(null);
+  const blockTimerRef = useRef<number | null>(null);
 
   const activeData =
     mode === "link"
@@ -619,6 +621,78 @@ export default function QrStudioClient() {
 
     return () => listener.subscription.unsubscribe();
   }, [syncSessionWithAal]);
+
+  useEffect(() => {
+    const triggerBlackout = (durationMs = 2000) => {
+      setScreenBlocked(true);
+      if (blockTimerRef.current !== null) {
+        window.clearTimeout(blockTimerRef.current);
+      }
+      blockTimerRef.current = window.setTimeout(() => {
+        if (!document.hidden && document.hasFocus()) {
+          setScreenBlocked(false);
+        }
+        blockTimerRef.current = null;
+      }, durationMs);
+    };
+
+    const handleKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const isPrintScreen = e.key === "PrintScreen" || e.code === "PrintScreen";
+      const isScreenshotShortcut =
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        (key === "s" || key === "3" || key === "4" || key === "5" || key === "r");
+      const isPrintShortcut = (e.ctrlKey || e.metaKey) && key === "p";
+
+      if (isPrintScreen || isScreenshotShortcut || isPrintShortcut) {
+        if (isPrintScreen || isPrintShortcut) {
+          e.preventDefault();
+        }
+        triggerBlackout(2200);
+        if (isPrintScreen && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText("").catch(() => {});
+        }
+      }
+    };
+
+    const handleBlur = () => {
+      if (!payModalOpen) {
+        setScreenBlocked(true);
+      }
+    };
+
+    const handleFocus = () => {
+      if (!document.hidden && blockTimerRef.current === null) {
+        setScreenBlocked(false);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        setScreenBlocked(true);
+      } else if (document.hasFocus() && blockTimerRef.current === null) {
+        setScreenBlocked(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKey, true);
+    window.addEventListener("keyup", handleKey, true);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.removeEventListener("keydown", handleKey, true);
+      window.removeEventListener("keyup", handleKey, true);
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (blockTimerRef.current !== null) {
+        window.clearTimeout(blockTimerRef.current);
+      }
+    };
+  }, [payModalOpen]);
 
   useEffect(() => {
     setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
@@ -1506,6 +1580,21 @@ export default function QrStudioClient() {
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-[#111827]">
+      {screenBlocked && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[9999] flex select-none items-center justify-center bg-black text-center text-white"
+        >
+          <div className="px-6">
+            <p className="text-sm font-semibold tracking-wide text-neutral-300">
+              Screen capture &amp; preview protected
+            </p>
+            <p className="mt-1 text-xs text-neutral-500">
+              Return focus to this window to continue using QR Studio.
+            </p>
+          </div>
+        </div>
+      )}
       <header className="border-b border-[#e2e5ea] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-3">
@@ -2192,7 +2281,12 @@ export default function QrStudioClient() {
               </span>
             </div>
 
-            <div className="grid min-h-[290px] place-items-center rounded-xl border border-[#e2e5ea] bg-[#f1f3f5] p-5">
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              className={`grid min-h-[290px] select-none place-items-center rounded-xl border border-[#e2e5ea] p-5 ${
+                screenBlocked ? "bg-black" : "bg-[#f1f3f5]"
+              }`}
+            >
               {activeMemeSrc ? (
                 <div className="relative w-full max-w-[300px] overflow-hidden rounded-xl shadow-md">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
