@@ -2726,8 +2726,8 @@ export default function QrStudioClient() {
                     className="flex w-full items-center justify-between rounded-xl border border-[#e2e5ea] bg-white px-4 py-3 text-left hover:border-[#1d4ed8] hover:bg-[#f8faff] disabled:opacity-50"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-[#111827]">PayPal &amp; International Cards</div>
-                      <div className="text-xs text-[#5b6472]">Global · Razorpay USD Checkout (PayPal, Visa, Mastercard)</div>
+                      <div className="text-sm font-semibold text-[#111827]">{opt.label} (USD)</div>
+                      <div className="text-xs text-[#5b6472]">PayPal &amp; International Cards · Razorpay USD</div>
                     </div>
                     <span className="rounded-lg bg-[#1d4ed8] px-3 py-1.5 text-xs font-semibold text-white">
                       Pay {opt.usdPrice}
