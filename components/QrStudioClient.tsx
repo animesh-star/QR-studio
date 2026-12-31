@@ -1739,7 +1739,7 @@ export default function QrStudioClient() {
                       setShortUrl("");
                     }}
                     placeholder="https://example.com"
-                    className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1788,7 +1788,7 @@ export default function QrStudioClient() {
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://example.com/photo.jpg"
-                    className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -3101,7 +3101,7 @@ export default function QrStudioClient() {
                       placeholder="Email address"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
-                      className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
                     />
                   )}
                   <input
@@ -3111,7 +3111,7 @@ export default function QrStudioClient() {
                     placeholder={authMode === "recovery" ? "New password (min 6 chars)" : "Password (min 6 chars)"}
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
-                    className="w-full rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-[#e2e5ea] px-3 py-2 text-sm focus:border-[#1d4ed8] focus:outline-none"
                   />
                 </>
               )}
