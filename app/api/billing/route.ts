@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { FREE_TRIAL_DOWNLOADS } from "@/lib/billing";
+import { FREE_TRIAL_DOWNLOADS, isUnlimitedFreeEmail } from "@/lib/billing";
 import { checkRateLimit, getClientIp, hashEmailForTrial } from "@/lib/security";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -24,6 +24,15 @@ export async function GET(request: Request) {
     const { data: userData, error: userErr } = await supabase.auth.getUser(token);
     if (userErr || !userData.user) {
       return NextResponse.json({ error: "Invalid or expired session." }, { status: 401 });
+    }
+
+    if (isUnlimitedFreeEmail(userData.user.email)) {
+      return NextResponse.json({
+        unlimitedFree: true,
+        freeRemaining: 1,
+        normalCredits: 999,
+        memeCredits: 999,
+      });
     }
 
     const { data, error } = await supabase

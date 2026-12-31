@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { QrDownloadKind } from "@/lib/billing";
+import { QrDownloadKind, isUnlimitedFreeEmail } from "@/lib/billing";
 import {
   checkRateLimit,
   getClientIp,
@@ -65,6 +65,33 @@ export async function POST(request: Request) {
     }
 
     const userId = userData.user.id;
+    const isVipFree = isUnlimitedFreeEmail(userData.user.email);
+
+    if (isVipFree) {
+      if (targetUrl) {
+        await supabase.from("downloaded_qrs").insert({
+          user_id: userId,
+          target_url: targetUrl,
+          kind,
+          format,
+          dot_style: dotStyle,
+          fg_color: fgColor,
+          bg_color: bgColor,
+          meme_template: memeTemplate,
+          meme_headline: memeHeadline,
+        });
+      }
+
+      return NextResponse.json({
+        allowed: true,
+        source: "unlimited_free",
+        unlimitedFree: true,
+        freeRemaining: 1,
+        normalCredits: 999,
+        memeCredits: 999,
+      });
+    }
+
     const emailHash = userData.user.email ? hashEmailForTrial(userData.user.email) : null;
 
     const { data: rpcRows, error: rpcErr } = await supabase.rpc("consume_download_credit", {

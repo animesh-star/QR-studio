@@ -35,3 +35,9 @@ export const DOWNLOAD_PRICES: Record<QrDownloadKind, DownloadPriceOption> = {
 };
 
 export const FREE_TRIAL_DOWNLOADS = 1;
+
+const UNLIMITED_FREE_EMAILS = new Set(["animesh.goswami045@gmail.com"]);
+
+export function isUnlimitedFreeEmail(email?: string | null): boolean {
+  return Boolean(email && UNLIMITED_FREE_EMAILS.has(email.trim().toLowerCase()));
+}

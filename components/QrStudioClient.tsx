@@ -249,6 +249,7 @@ export default function QrStudioClient() {
   const [freeRemaining, setFreeRemaining] = useState(1);
   const [normalCredits, setNormalCredits] = useState(0);
   const [memeCredits, setMemeCredits] = useState(0);
+  const [unlimitedFree, setUnlimitedFree] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -513,6 +514,7 @@ export default function QrStudioClient() {
         setFreeRemaining(data.freeRemaining ?? 0);
         setNormalCredits(data.normalCredits ?? 0);
         setMemeCredits(data.memeCredits ?? 0);
+        setUnlimitedFree(Boolean(data.unlimitedFree));
       }
     } catch {
       // Ignore transient billing fetch errors
@@ -621,6 +623,7 @@ export default function QrStudioClient() {
         setFreeRemaining(1);
         setNormalCredits(0);
         setMemeCredits(0);
+        setUnlimitedFree(false);
         setSavedIsAdult(null);
         setMfaRequired(false);
       }
@@ -1381,6 +1384,7 @@ export default function QrStudioClient() {
       setFreeRemaining(data.freeRemaining ?? 0);
       setNormalCredits(data.normalCredits ?? 0);
       setMemeCredits(data.memeCredits ?? 0);
+      setUnlimitedFree(Boolean(data.unlimitedFree));
       return true;
     } catch {
       flashStatus("Network error checking download balance.");
@@ -1651,7 +1655,9 @@ export default function QrStudioClient() {
                   }}
                   className="rounded-full bg-[#ecfdf3] px-2.5 py-1 text-xs font-semibold text-[#067647] hover:bg-[#d1fae5]"
                 >
-                  {freeRemaining > 0
+                  {unlimitedFree
+                    ? "Unlimited Free"
+                    : freeRemaining > 0
                     ? "1 Free Trial"
                     : `${normalCredits} Normal · ${memeCredits} Meme`}
                 </button>
