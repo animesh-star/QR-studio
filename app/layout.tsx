@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   title: "QR Studio — Custom QR Code & Meme Card Generator",
   description:
     "Create customizable, scannability-verified QR codes and meme cards from any link, social profile, image, or video.",
+  verification: {
+    google: "Qq4FVIoMBtvwMfpRxp-HuCy3PFE7FnvRpF8MPgk-vzo",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
