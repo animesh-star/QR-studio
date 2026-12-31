@@ -2311,12 +2311,7 @@ export default function QrStudioClient() {
               </span>
             </div>
 
-            <div
-              onContextMenu={(e) => e.preventDefault()}
-              className={`grid min-h-[290px] select-none place-items-center rounded-xl border border-[#e2e5ea] p-5 ${
-                screenBlocked ? "bg-black" : "bg-[#f1f3f5]"
-              }`}
-            >
+            <div className="grid min-h-[290px] place-items-center rounded-xl border border-[#e2e5ea] bg-[#f1f3f5] p-5">
               {activeMemeSrc ? (
                 <div className="relative w-full max-w-[300px] overflow-hidden rounded-xl shadow-md">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
