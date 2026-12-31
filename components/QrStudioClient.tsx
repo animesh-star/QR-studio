@@ -1694,9 +1694,9 @@ export default function QrStudioClient() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-5 py-6 lg:grid-cols-[1.25fr_0.9fr]">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-5 py-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
         {/* Controls */}
-        <section className="flex flex-col gap-4">
+        <section className="flex min-w-0 flex-col gap-4">
           {/* 1. Content */}
           <div className="rounded-2xl border border-[#e2e5ea] bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center gap-2.5">
@@ -2294,8 +2294,8 @@ export default function QrStudioClient() {
         </section>
 
         {/* Live Preview */}
-        <aside className="lg:sticky lg:top-5 lg:self-start">
-          <div className="rounded-2xl border border-[#e2e5ea] bg-white p-5 shadow-sm">
+        <aside className="min-w-0 lg:sticky lg:top-5 lg:self-start">
+          <div className="min-w-0 rounded-2xl border border-[#e2e5ea] bg-white p-5 shadow-sm">
             <div className="mb-3.5 flex items-center justify-between">
               <h2 className="text-base font-semibold">Live Preview</h2>
               <span
