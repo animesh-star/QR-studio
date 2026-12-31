@@ -2393,9 +2393,9 @@ export default function QrStudioClient() {
                   type="text"
                   maxLength={28}
                   value={frameText}
-                  disabled={frameStyle === "none"}
                   onChange={(e) => setFrameText(e.target.value)}
-                  className="w-full rounded-lg border border-[#e2e5ea] px-2.5 py-2 text-sm disabled:opacity-50"
+                  placeholder="SCAN ME"
+                  className="w-full rounded-lg border border-[#e2e5ea] px-2.5 py-2 text-sm"
                 />
               </div>
             </div>
