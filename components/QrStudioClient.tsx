@@ -271,6 +271,15 @@ export default function QrStudioClient() {
   const [screenBlocked, setScreenBlocked] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const memeStageRef = useRef<HTMLDivElement>(null);
+  const memeDragRef = useRef<{
+    mode: "move" | "resize";
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origSize: number;
+  } | null>(null);
   const qrRef = useRef<QRCodeStyling | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const memeInputRef = useRef<HTMLInputElement>(null);
@@ -2479,8 +2488,8 @@ export default function QrStudioClient() {
                     </div>
                     <input
                       type="range"
-                      min={10}
-                      max={90}
+                      min={5}
+                      max={95}
                       value={memeQrX}
                       onChange={(e) => setMemeQrX(Number(e.target.value))}
                       className="w-full accent-[#1d4ed8]"
@@ -2493,8 +2502,8 @@ export default function QrStudioClient() {
                     </div>
                     <input
                       type="range"
-                      min={15}
-                      max={90}
+                      min={5}
+                      max={95}
                       value={memeQrY}
                       onChange={(e) => setMemeQrY(Number(e.target.value))}
                       className="w-full accent-[#1d4ed8]"
@@ -2507,8 +2516,8 @@ export default function QrStudioClient() {
                     </div>
                     <input
                       type="range"
-                      min={18}
-                      max={55}
+                      min={12}
+                      max={75}
                       value={memeQrSize}
                       onChange={(e) => setMemeQrSize(Number(e.target.value))}
                       className="w-full accent-[#1d4ed8]"
@@ -2521,8 +2530,8 @@ export default function QrStudioClient() {
                     </div>
                     <input
                       type="range"
-                      min={-25}
-                      max={25}
+                      min={-45}
+                      max={45}
                       value={memeQrTilt}
                       onChange={(e) => setMemeQrTilt(Number(e.target.value))}
                       className="w-full accent-[#1d4ed8]"
@@ -2554,31 +2563,109 @@ export default function QrStudioClient() {
 
             <div className="grid min-h-[290px] place-items-center rounded-xl border border-[#e2e5ea] bg-[#f1f3f5] p-5">
               {activeMemeSrc ? (
-                <div className="relative w-full max-w-[300px] overflow-hidden rounded-xl shadow-md">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={activeMemeSrc} alt="Meme card template" className="block w-full h-auto" />
-                  {memeHeadline.trim() && (
-                    <div
-                      className="pointer-events-none absolute inset-x-2 text-center font-serif text-2xl font-extrabold leading-tight"
-                      style={{
-                        top: `${memeHeadlineY}%`,
-                        transform: "translateY(-50%)",
-                        color: memeHeadlineColor,
-                      }}
-                    >
-                      {memeHeadline}
-                    </div>
-                  )}
+                <div className="flex w-full flex-col items-center">
                   <div
-                    ref={containerRef}
-                    className="absolute [&>canvas]:block [&>canvas]:h-auto [&>canvas]:w-full [&>canvas]:rounded-sm"
-                    style={{
-                      left: `${memeQrX}%`,
-                      top: `${memeQrY}%`,
-                      width: `${memeQrSize}%`,
-                      transform: `translate(-50%, -50%) rotate(${memeQrTilt}deg)`,
-                    }}
-                  />
+                    ref={memeStageRef}
+                    className="relative w-full max-w-[300px] select-none overflow-hidden rounded-xl shadow-md"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={activeMemeSrc}
+                      alt="Meme card template"
+                      draggable={false}
+                      className="block h-auto w-full pointer-events-none"
+                    />
+                    {memeHeadline.trim() && (
+                      <div
+                        className="pointer-events-none absolute inset-x-2 text-center font-serif text-2xl font-extrabold leading-tight"
+                        style={{
+                          top: `${memeHeadlineY}%`,
+                          transform: "translateY(-50%)",
+                          color: memeHeadlineColor,
+                        }}
+                      >
+                        {memeHeadline}
+                      </div>
+                    )}
+                    <div
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        memeDragRef.current = {
+                          mode: "move",
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          origX: memeQrX,
+                          origY: memeQrY,
+                          origSize: memeQrSize,
+                        };
+                      }}
+                      onPointerMove={(e) => {
+                        const drag = memeDragRef.current;
+                        const stage = memeStageRef.current;
+                        if (!drag || !stage) return;
+                        const rect = stage.getBoundingClientRect();
+                        if (!rect.width || !rect.height) return;
+                        if (drag.mode === "move") {
+                          const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
+                          const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
+                          setMemeQrX(Math.max(5, Math.min(95, Math.round(drag.origX + dxPct))));
+                          setMemeQrY(Math.max(5, Math.min(95, Math.round(drag.origY + dyPct))));
+                        } else {
+                          const deltaPct = ((e.clientX - drag.startX) / rect.width) * 100 * 2;
+                          setMemeQrSize(
+                            Math.max(12, Math.min(75, Math.round(drag.origSize + deltaPct)))
+                          );
+                        }
+                      }}
+                      onPointerUp={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                        memeDragRef.current = null;
+                      }}
+                      onPointerCancel={() => {
+                        memeDragRef.current = null;
+                      }}
+                      className="group absolute touch-none cursor-grab rounded-sm ring-1 ring-transparent transition hover:ring-2 hover:ring-[#1d4ed8]/80 active:cursor-grabbing active:ring-2 active:ring-[#1d4ed8]"
+                      style={{
+                        left: `${memeQrX}%`,
+                        top: `${memeQrY}%`,
+                        width: `${memeQrSize}%`,
+                        transform: `translate(-50%, -50%) rotate(${memeQrTilt}deg)`,
+                      }}
+                      title="Drag to move QR code"
+                    >
+                      <div
+                        ref={containerRef}
+                        className="pointer-events-none [&>canvas]:block [&>canvas]:h-auto [&>canvas]:w-full [&>canvas]:rounded-sm"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Drag to resize QR code"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          const parent = e.currentTarget.parentElement;
+                          parent?.setPointerCapture(e.pointerId);
+                          memeDragRef.current = {
+                            mode: "resize",
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origX: memeQrX,
+                            origY: memeQrY,
+                            origSize: memeQrSize,
+                          };
+                        }}
+                        className="absolute -bottom-2 -right-2 grid h-5 w-5 cursor-nwse-resize place-items-center rounded-full border border-white bg-[#1d4ed8] text-[10px] font-bold text-white opacity-90 shadow-sm sm:opacity-0 sm:group-hover:opacity-100"
+                      >
+                        ↘
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[11px] text-[#5b6472]">
+                    Drag the QR code to move it, or drag the blue corner handle to resize.
+                  </p>
                 </div>
               ) : (
                 <div
