@@ -1314,7 +1314,8 @@ export default function QrStudioClient() {
       detCtx.drawImage(img, 0, 0, detW, detH);
       const { data } = detCtx.getImageData(0, 0, detW, detH);
       const total = detW * detH;
-      const isBright = new Uint8Array(total);
+      const isOuterPixel = new Uint8Array(total);
+      const isCardPixel = new Uint8Array(total);
       for (let i = 0; i < total; i++) {
         const idx = i * 4;
         const r = data[idx];
@@ -1323,18 +1324,22 @@ export default function QrStudioClient() {
         const a = data[idx + 3];
         const maxC = Math.max(r, g, b);
         const minC = Math.min(r, g, b);
-        if (a >= 200 && maxC >= 225 && minC >= 210 && maxC - minC <= 35) {
-          isBright[i] = 1;
+        if (a >= 200 && minC >= 246 && maxC - minC <= 8) {
+          isOuterPixel[i] = 1;
+        }
+        if (a >= 200 && minC >= 232 && maxC - minC <= 24) {
+          isCardPixel[i] = 1;
         }
       }
 
-      // Flood-fill outer background from top & upper-side borders so studio background is excluded
+      // Flood-fill pure-white outer background from top & upper-side borders
+      // so thin cream/gray card borders act as a wall separating the card from the background
       const outerBg = new Uint8Array(total);
       const queue = new Int32Array(total);
       let head = 0;
       let tail = 0;
       const pushOuter = (p: number) => {
-        if (isBright[p] && !outerBg[p]) {
+        if (isOuterPixel[p] && !outerBg[p]) {
           outerBg[p] = 1;
           queue[tail++] = p;
         }
@@ -1359,7 +1364,7 @@ export default function QrStudioClient() {
       let bestBox: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
 
       for (let i = 0; i < total; i++) {
-        if (!isBright[i] || outerBg[i] || visited[i]) continue;
+        if (!isCardPixel[i] || outerBg[i] || visited[i]) continue;
         let qh = 0;
         let qt = 0;
         visited[i] = 1;
@@ -1378,28 +1383,28 @@ export default function QrStudioClient() {
           if (py > maxY) maxY = py;
           if (px > 0) {
             const n = p - 1;
-            if (isBright[n] && !outerBg[n] && !visited[n]) {
+            if (isCardPixel[n] && !outerBg[n] && !visited[n]) {
               visited[n] = 1;
               queue[qt++] = n;
             }
           }
           if (px < detW - 1) {
             const n = p + 1;
-            if (isBright[n] && !outerBg[n] && !visited[n]) {
+            if (isCardPixel[n] && !outerBg[n] && !visited[n]) {
               visited[n] = 1;
               queue[qt++] = n;
             }
           }
           if (py > 0) {
             const n = p - detW;
-            if (isBright[n] && !outerBg[n] && !visited[n]) {
+            if (isCardPixel[n] && !outerBg[n] && !visited[n]) {
               visited[n] = 1;
               queue[qt++] = n;
             }
           }
           if (py < detH - 1) {
             const n = p + detW;
-            if (isBright[n] && !outerBg[n] && !visited[n]) {
+            if (isCardPixel[n] && !outerBg[n] && !visited[n]) {
               visited[n] = 1;
               queue[qt++] = n;
             }
