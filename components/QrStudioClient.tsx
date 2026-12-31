@@ -1219,15 +1219,251 @@ export default function QrStudioClient() {
     }
   }
 
+  function detectMemePlacement(img: HTMLImageElement): {
+    dataUrl?: string;
+    x: number;
+    y: number;
+    size: number;
+    tilt: number;
+    detected: "qr" | "blank" | "none";
+  } {
+    const natW = img.naturalWidth || 1;
+    const natH = img.naturalHeight || 1;
+
+    // 1. Scan for an existing QR code and erase/replace it
+    const maxScan = 900;
+    const scanScale = Math.min(1, maxScan / Math.max(natW, natH));
+    const scanW = Math.max(1, Math.round(natW * scanScale));
+    const scanH = Math.max(1, Math.round(natH * scanScale));
+    const scanCanvas = document.createElement("canvas");
+    scanCanvas.width = scanW;
+    scanCanvas.height = scanH;
+    const scanCtx = scanCanvas.getContext("2d");
+    if (scanCtx) {
+      scanCtx.drawImage(img, 0, 0, scanW, scanH);
+      const scanData = scanCtx.getImageData(0, 0, scanW, scanH);
+      const foundQr = jsQR(scanData.data, scanW, scanH);
+      if (foundQr) {
+        const { topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner } =
+          foundQr.location;
+        const cx =
+          (topLeftCorner.x + topRightCorner.x + bottomRightCorner.x + bottomLeftCorner.x) / 4;
+        const cy =
+          (topLeftCorner.y + topRightCorner.y + bottomRightCorner.y + bottomLeftCorner.y) / 4;
+        const topW = Math.hypot(
+          topRightCorner.x - topLeftCorner.x,
+          topRightCorner.y - topLeftCorner.y
+        );
+        const leftH = Math.hypot(
+          bottomLeftCorner.x - topLeftCorner.x,
+          bottomLeftCorner.y - topLeftCorner.y
+        );
+        const side = Math.max(topW, leftH);
+        const angleRad = Math.atan2(
+          topRightCorner.y - topLeftCorner.y,
+          topRightCorner.x - topLeftCorner.x
+        );
+        const tilt = Math.max(-45, Math.min(45, Math.round((angleRad * 180) / Math.PI)));
+        const x = Math.max(10, Math.min(90, Math.round((cx / scanW) * 100)));
+        const y = Math.max(10, Math.min(90, Math.round((cy / scanH) * 100)));
+        const size = Math.max(14, Math.min(65, Math.round((side / scanW) * 106)));
+
+        // Paint over the old QR on a full-resolution canvas so the new QR cleanly replaces it
+        const fullCanvas = document.createElement("canvas");
+        fullCanvas.width = natW;
+        fullCanvas.height = natH;
+        const fullCtx = fullCanvas.getContext("2d");
+        let patchedUrl: string | undefined;
+        if (fullCtx) {
+          fullCtx.drawImage(img, 0, 0, natW, natH);
+          const invScale = 1 / scanScale;
+          const pad = 1.08;
+          const corners = [
+            topLeftCorner,
+            topRightCorner,
+            bottomRightCorner,
+            bottomLeftCorner,
+          ].map((pt) => ({
+            x: (cx + (pt.x - cx) * pad) * invScale,
+            y: (cy + (pt.y - cy) * pad) * invScale,
+          }));
+          fullCtx.fillStyle = "#ffffff";
+          fullCtx.beginPath();
+          fullCtx.moveTo(corners[0].x, corners[0].y);
+          fullCtx.lineTo(corners[1].x, corners[1].y);
+          fullCtx.lineTo(corners[2].x, corners[2].y);
+          fullCtx.lineTo(corners[3].x, corners[3].y);
+          fullCtx.closePath();
+          fullCtx.fill();
+          patchedUrl = fullCanvas.toDataURL("image/png");
+        }
+        return { dataUrl: patchedUrl, x, y, size, tilt, detected: "qr" };
+      }
+    }
+
+    // 2. Otherwise detect an enclosed/semi-enclosed blank white card region
+    const maxDet = 220;
+    const detScale = Math.min(1, maxDet / Math.max(natW, natH));
+    const detW = Math.max(1, Math.round(natW * detScale));
+    const detH = Math.max(1, Math.round(natH * detScale));
+    const detCanvas = document.createElement("canvas");
+    detCanvas.width = detW;
+    detCanvas.height = detH;
+    const detCtx = detCanvas.getContext("2d");
+    if (detCtx) {
+      detCtx.drawImage(img, 0, 0, detW, detH);
+      const { data } = detCtx.getImageData(0, 0, detW, detH);
+      const total = detW * detH;
+      const isBright = new Uint8Array(total);
+      for (let i = 0; i < total; i++) {
+        const idx = i * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        if (a >= 200 && maxC >= 225 && minC >= 210 && maxC - minC <= 35) {
+          isBright[i] = 1;
+        }
+      }
+
+      // Flood-fill outer background from top & upper-side borders so studio background is excluded
+      const outerBg = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+      const pushOuter = (p: number) => {
+        if (isBright[p] && !outerBg[p]) {
+          outerBg[p] = 1;
+          queue[tail++] = p;
+        }
+      };
+      for (let x = 0; x < detW; x++) pushOuter(x);
+      for (let y = 0; y < Math.floor(detH * 0.45); y++) {
+        pushOuter(y * detW);
+        pushOuter(y * detW + (detW - 1));
+      }
+      while (head < tail) {
+        const p = queue[head++];
+        const px = p % detW;
+        const py = (p - px) / detW;
+        if (px > 0) pushOuter(p - 1);
+        if (px < detW - 1) pushOuter(p + 1);
+        if (py > 0) pushOuter(p - detW);
+        if (py < detH - 1) pushOuter(p + detW);
+      }
+
+      const visited = new Uint8Array(total);
+      let bestScore = 0;
+      let bestBox: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+
+      for (let i = 0; i < total; i++) {
+        if (!isBright[i] || outerBg[i] || visited[i]) continue;
+        let qh = 0;
+        let qt = 0;
+        visited[i] = 1;
+        queue[qt++] = i;
+        let minX = detW;
+        let maxX = 0;
+        let minY = detH;
+        let maxY = 0;
+        while (qh < qt) {
+          const p = queue[qh++];
+          const px = p % detW;
+          const py = (p - px) / detW;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+          if (px > 0) {
+            const n = p - 1;
+            if (isBright[n] && !outerBg[n] && !visited[n]) {
+              visited[n] = 1;
+              queue[qt++] = n;
+            }
+          }
+          if (px < detW - 1) {
+            const n = p + 1;
+            if (isBright[n] && !outerBg[n] && !visited[n]) {
+              visited[n] = 1;
+              queue[qt++] = n;
+            }
+          }
+          if (py > 0) {
+            const n = p - detW;
+            if (isBright[n] && !outerBg[n] && !visited[n]) {
+              visited[n] = 1;
+              queue[qt++] = n;
+            }
+          }
+          if (py < detH - 1) {
+            const n = p + detW;
+            if (isBright[n] && !outerBg[n] && !visited[n]) {
+              visited[n] = 1;
+              queue[qt++] = n;
+            }
+          }
+        }
+        const bw = maxX - minX + 1;
+        const bh = maxY - minY + 1;
+        if (qt < total * 0.02 || bw < 10 || bh < 10) continue;
+        const fillRatio = qt / (bw * bh);
+        const aspect = Math.min(bw, bh) / Math.max(bw, bh);
+        if (fillRatio < 0.45 || aspect < 0.45) continue;
+        const score = qt * fillRatio * aspect;
+        if (score > bestScore) {
+          bestScore = score;
+          bestBox = { minX, minY, maxX, maxY };
+        }
+      }
+
+      if (bestBox) {
+        const bw = bestBox.maxX - bestBox.minX + 1;
+        const bh = bestBox.maxY - bestBox.minY + 1;
+        const x = Math.max(10, Math.min(90, Math.round((((bestBox.minX + bestBox.maxX) / 2) / detW) * 100)));
+        const y = Math.max(10, Math.min(90, Math.round((((bestBox.minY + bestBox.maxY) / 2) / detH) * 100)));
+        const size = Math.max(15, Math.min(60, Math.round((Math.min(bw, bh) / detW) * 86)));
+        return { x, y, size, tilt: 0, detected: "blank" };
+      }
+    }
+
+    return { x: 50, y: 64, size: 34, tilt: 0, detected: "none" };
+  }
+
   function handleCustomMemeFile(file: File) {
     if (!file.type.startsWith("image/")) {
       flashStatus("Please choose a valid meme image (PNG, JPG, WebP).");
       return;
     }
     const reader = new FileReader();
-    reader.onload = (ev) => {
-      setCustomMemeUrl(String(ev.target?.result || ""));
-      selectMemePreset("custom");
+    reader.onload = async (ev) => {
+      const rawUrl = String(ev.target?.result || "");
+      if (!rawUrl) return;
+      try {
+        const img = await loadHtmlImage(rawUrl);
+        const placement = detectMemePlacement(img);
+        setCustomMemeUrl(placement.dataUrl || rawUrl);
+        setMemeTemplate("custom");
+        setMemeQrX(placement.x);
+        setMemeQrY(placement.y);
+        setMemeQrSize(placement.size);
+        setMemeQrTilt(placement.tilt);
+        if (placement.detected === "qr") {
+          setMemeHeadline("");
+          pushToast("Existing QR detected and replaced with your QR!", "success");
+        } else if (placement.detected === "blank") {
+          setMemeHeadline("");
+          pushToast("Blank card space detected — your QR was placed automatically!", "success");
+        } else {
+          setMemeHeadline("Scan Here");
+          setMemeHeadlineColor("#111827");
+          setMemeHeadlineY(14);
+        }
+      } catch {
+        setCustomMemeUrl(rawUrl);
+        selectMemePreset("custom");
+      }
     };
     reader.readAsDataURL(file);
   }
