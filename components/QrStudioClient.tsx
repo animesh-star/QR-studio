@@ -1529,10 +1529,31 @@ export default function QrStudioClient() {
 
       const cx = (memeQrX / 100) * cardW;
       const cy = (memeQrY / 100) * cardH;
+      const memeLabel = frameText.trim();
+      const showMemeLabel = frameStyle !== "none" || memeLabel.length > 0;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((memeQrTilt * Math.PI) / 180);
+      if (frameStyle !== "none") {
+        const pad = Math.round(qrPx * 0.06);
+        const lblH = Math.round(qrPx * 0.22);
+        ctx.fillStyle = frameStyle === "banner" ? fgColor : "#ffffff";
+        ctx.fillRect(-qrPx / 2 - pad, -qrPx / 2 - pad, qrPx + pad * 2, qrPx + pad + lblH);
+        if (frameStyle === "card") {
+          ctx.lineWidth = Math.max(2, Math.round(qrPx * 0.025));
+          ctx.strokeStyle = fgColor;
+          ctx.strokeRect(-qrPx / 2 - pad, -qrPx / 2 - pad, qrPx + pad * 2, qrPx + pad + lblH);
+        }
+      }
       ctx.drawImage(qrBitmap, -qrPx / 2, -qrPx / 2, qrPx, qrPx);
+      if (showMemeLabel) {
+        const text = (memeLabel || "SCAN ME").toUpperCase();
+        ctx.fillStyle = frameStyle === "banner" ? "#ffffff" : fgColor;
+        ctx.font = `700 ${Math.max(12, Math.round(qrPx * 0.12))}px Inter, Arial, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, 0, qrPx / 2 + Math.round(qrPx * 0.11));
+      }
       ctx.restore();
 
       return new Promise((resolve) => canvas.toBlob((b) => resolve(b!), "image/png"));
@@ -2639,9 +2660,30 @@ export default function QrStudioClient() {
                       title="Drag to move QR code"
                     >
                       <div
-                        ref={containerRef}
-                        className="pointer-events-none [&>canvas]:block [&>canvas]:h-auto [&>canvas]:w-full [&>canvas]:rounded-sm"
-                      />
+                        className="pointer-events-none flex flex-col items-center rounded-md"
+                        style={
+                          frameStyle === "banner"
+                            ? { background: fgColor, padding: "4px 4px 0" }
+                            : frameStyle === "card"
+                            ? { background: "#ffffff", border: `2px solid ${fgColor}`, padding: "4px 4px 0" }
+                            : undefined
+                        }
+                      >
+                        <div
+                          ref={containerRef}
+                          className="w-full [&>canvas]:block [&>canvas]:h-auto [&>canvas]:w-full [&>canvas]:rounded-sm"
+                        />
+                        {(frameStyle !== "none" || frameText.trim().length > 0) && (
+                          <div
+                            className={`w-full text-center text-[10px] font-bold tracking-wider ${
+                              frameStyle === "none" ? "pt-1" : "py-1"
+                            }`}
+                            style={{ color: frameStyle === "banner" ? "#ffffff" : fgColor }}
+                          >
+                            {(frameText.trim() || "SCAN ME").toUpperCase()}
+                          </div>
+                        )}
+                      </div>
                       <button
                         type="button"
                         aria-label="Drag to resize QR code"
