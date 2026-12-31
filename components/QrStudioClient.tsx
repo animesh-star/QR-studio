@@ -1540,7 +1540,8 @@ export default function QrStudioClient() {
 
     const exportQr = new QRCodeStyling(buildOptions(exportSize, "canvas"));
     const rawBlob = (await exportQr.getRawData("png")) as Blob;
-    if (frameStyle === "none") return rawBlob;
+    const trimmedLabel = frameText.trim();
+    if (frameStyle === "none" && !trimmedLabel) return rawBlob;
 
     const qrBitmap = await createImageBitmap(rawBlob);
     const pad = Math.round(exportSize * 0.05);
@@ -1569,7 +1570,8 @@ export default function QrStudioClient() {
     };
 
     drawRoundRect(0, 0, totalW, totalH, radius);
-    ctx.fillStyle = frameStyle === "banner" ? fgColor : "#ffffff";
+    ctx.fillStyle =
+      frameStyle === "banner" ? fgColor : frameStyle === "card" ? "#ffffff" : bgColor;
     ctx.fill();
 
     if (frameStyle === "card") {
@@ -1581,7 +1583,7 @@ export default function QrStudioClient() {
     }
 
     ctx.drawImage(qrBitmap, pad, pad, exportSize, exportSize);
-    const label = (frameText.trim() || "SCAN ME").toUpperCase();
+    const label = (trimmedLabel || "SCAN ME").toUpperCase();
     ctx.fillStyle = frameStyle === "banner" ? "#ffffff" : fgColor;
     ctx.font = `700 ${Math.round(exportSize * 0.055)}px Inter, Arial, sans-serif`;
     ctx.textAlign = "center";
@@ -2679,9 +2681,11 @@ export default function QrStudioClient() {
                   }
                 >
                   <div ref={containerRef} className="[&>canvas]:block [&>canvas]:rounded-lg" />
-                  {frameStyle !== "none" && (
+                  {(frameStyle !== "none" || frameText.trim().length > 0) && (
                     <div
-                      className="w-full py-2.5 text-center text-sm font-bold tracking-widest"
+                      className={`w-full text-center text-sm font-bold tracking-widest ${
+                        frameStyle === "none" ? "pt-2" : "py-2.5"
+                      }`}
                       style={{ color: frameStyle === "banner" ? "#ffffff" : fgColor }}
                     >
                       {(frameText.trim() || "SCAN ME").toUpperCase()}
